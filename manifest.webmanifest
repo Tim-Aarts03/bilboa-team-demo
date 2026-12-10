@@ -1,0 +1,9 @@
+{
+  "name": "Bilboa Team (concept)",
+  "short_name": "Bilboa Team",
+  "start_url": "./#medewerker",
+  "display": "standalone",
+  "background_color": "#FBF7EE",
+  "theme_color": "#FFF2D5",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
