@@ -414,6 +414,12 @@ body[data-view="gate"] .rings { color: var(--creme); }
   .gate-stage *, .gate-stage *::after { animation-duration: 1ms !important; animation-delay: 0s !important; }
 }
 
+/* Short note after "restart demo" */
+.toast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 1rem); z-index: 60; transform: translateX(-50%);
+  margin: 0; padding: 0.6rem 1rem; border-radius: 999px; background: var(--inkt); color: #fff; font-size: 0.9rem; white-space: nowrap;
+  box-shadow: var(--schaduw); animation: toast 3.2s ease forwards; }
+@keyframes toast { 0% { opacity: 0; transform: translate(-50%, -8px); } 8%, 85% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; } }
+
 /* Footer: maker and demo note */
 .maker { display: inline-flex; align-items: center; gap: 0.5rem; color: var(--inkt) !important; font-size: 0.85rem !important; letter-spacing: 0.03em; }
 .rings { width: 1.9rem; height: auto; color: var(--inkt); flex: none; }

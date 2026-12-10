@@ -16,6 +16,7 @@ export default {
   "Contract": "Contrato",
   "Inklokken": "Fichar",
   "Manager": "Encargado",
+  "De demo staat weer op het begin.": "La demo ha vuelto al principio.",
   "Demo opnieuw beginnen": "Reiniciar demo",
   "Taal": "Idioma",
   // employee side (step 2)

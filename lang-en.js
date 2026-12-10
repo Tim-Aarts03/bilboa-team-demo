@@ -16,6 +16,7 @@ export default {
   "Contract": "Contract",
   "Inklokken": "Clock in",
   "Manager": "Manager",
+  "De demo staat weer op het begin.": "The demo is back at the start.",
   "Demo opnieuw beginnen": "Restart demo",
   "Taal": "Language",
   // employee side (step 2)

@@ -71,10 +71,29 @@ function render() {
   lastRoute = route;
 }
 
+// A full reload, so every open screen, menu and choice starts fresh too, not only the data (Tim:
+// the button seemed to do nothing). The view stays (employee or manager); a note confirms it.
+const RESET = "bilboa-team-reset";
 document.querySelector("#reset").addEventListener("click", () => {
   localStorage.removeItem(STORE);
-  state = load();
-  render();
+  try { sessionStorage.setItem(RESET, "1"); } catch { /* private mode: no note */ }
+  history.replaceState(null, "", "#" + document.body.dataset.view);
+  scrollTo(0, 0);
+  location.reload();
 });
 addEventListener("hashchange", render);
 render();
+
+function noteReset() {
+  try {
+    if (!sessionStorage.getItem(RESET)) return;
+    sessionStorage.removeItem(RESET);
+  } catch { return; }
+  const note = document.createElement("p");
+  note.className = "toast";
+  note.setAttribute("role", "status");
+  note.textContent = t`De demo staat weer op het begin.`;
+  document.body.append(note);
+  setTimeout(() => note.remove(), 3200);
+}
+noteReset();
