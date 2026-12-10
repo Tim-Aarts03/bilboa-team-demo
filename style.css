@@ -30,7 +30,10 @@ body {
   margin: 0; min-height: 100vh; background: var(--creme); color: var(--inkt);
   font: 300 1.05rem/1.45 var(--tekst); letter-spacing: 0.01em; /* light, like Bilboa's site */
   -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
+  /* The footer sits at the very bottom of the page, also when a screen is short (Tim, like Movement Coach). */
+  display: flex; flex-direction: column; min-height: 100dvh;
 }
+#main { flex: 1 0 auto; width: 100%; }
 h1, h2, h3 { margin: 0; font-family: var(--kop); font-weight: 800; color: var(--rood); line-height: 1.1; letter-spacing: -0.01em; }
 p { margin: 0; }
 a { color: var(--rood-donker); }
@@ -375,7 +378,7 @@ button { font: inherit; color: inherit; }
 /* Footer: maker and demo note */
 .maker { display: inline-flex; align-items: center; gap: 0.5rem; color: var(--inkt) !important; font-size: 0.85rem !important; letter-spacing: 0.03em; }
 .rings { width: 1.9rem; height: auto; color: var(--inkt); flex: none; }
-.foot { max-width: 480px; margin: 0 auto; padding: 0 1rem 6.5rem; text-align: center; display: grid; gap: 0.3rem; justify-items: center; }
+.foot { width: 100%; max-width: 480px; margin: 0 auto; padding: 2rem 1rem 6.5rem; text-align: center; display: grid; gap: 0.3rem; justify-items: center; }
 .foot p { font-size: 0.78rem; color: var(--grijs); }
 body:not([data-view="medewerker"]) .foot { max-width: none; padding-bottom: 2rem; }
 body[data-view="gate"] .foot { padding-top: 2rem; }
