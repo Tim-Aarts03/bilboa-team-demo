@@ -1,14 +1,14 @@
 // The employee app, made for a phone (Tim, 10 Dec 2026): three screens to swipe between
 // (my week, team, messages) and a menu button for the things you need now and then.
 
-import { fullName } from "./demo-data.js";
-import { LANGS, chooseLang, langChoice, phoneLang, t, tr } from "./i18n.js";
+import { fullName } from "./demo-data.js?v=cb7979ec1d";
+import { LANGS, chooseLang, langChoice, phoneLang, t, tr } from "./i18n.js?v=cb7979ec1d";
 import {
   BREAKS, addDays, availabilityWindow, canCorrect, checkCorrection, checkLeave, daysBetween, earnedInMonth, inbox,
   isRunning, LEAVE_HOURS_PER_DAY, lastPublishedDay, leaveBalance, leaveHours, localTime, monthOf, myWeeks,
   nextAvailability, paidMinutes, formatHours, swapCandidates, weekday,
-} from "./model.js";
-import { ROLE, dateLabel, esc, euro, shortDate, teamList, time } from "./ui.js";
+} from "./model.js?v=cb7979ec1d";
+import { ROLE, dateLabel, esc, euro, shortDate, teamList, time } from "./ui.js?v=cb7979ec1d";
 
 const PANELS = ["week", "team", "berichten"];
 const SHEETS = ["beschikbaar", "verlof", "ruilen", "uren", "taal"];

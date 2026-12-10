@@ -1,18 +1,18 @@
 // The manager side, made for a laptop (Tim, 10 Dec 2026): overview, schedule with suggestion,
 // approving hours, requests, payroll connection (simulated in the demo) and the team.
 
-import { fullName } from "./demo-data.js";
-import { t, tr } from "./i18n.js";
+import { fullName } from "./demo-data.js?v=cb7979ec1d";
+import { t, tr } from "./i18n.js?v=cb7979ec1d";
 import {
   addDays, availabilityWindow, formatHours, leaveBalance, leaveHours, localTime, mondayOf, monthOf,
   paidMinutes,
-} from "./model.js";
+} from "./model.js?v=cb7979ec1d";
 import {
   approveRecord, approveSwap, blocker, costOf, dayWarnings, extraSlot, hasSkill, isoWeek, learnHabits, leaveConflicts,
   payrollCsv, payrollRows, publishWeek, recordFlags, sendPayroll, suggestWeek, toApprove, usePlannedEnd, weekDays,
   weekStatus,
-} from "./planner.js";
-import { CONTRACT, DEPT, POSITION, ROLE, dateLabel, esc, euro, shortDate, teamList, time } from "./ui.js";
+} from "./planner.js?v=cb7979ec1d";
+import { CONTRACT, DEPT, POSITION, ROLE, dateLabel, esc, euro, shortDate, teamList, time } from "./ui.js?v=cb7979ec1d";
 
 const TABS = ["", "rooster", "uren", "verzoeken", "salaris", "team"];
 

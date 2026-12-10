@@ -401,15 +401,28 @@ body[data-view="gate"] .rings { color: var(--creme); }
 .gate h1, .gate .lead, .gate label, .gate .alert, .gate .btn { opacity: 0; transform: translateY(14px);
   animation: gate-up 1.1s cubic-bezier(0.19, 1, 0.22, 1) 2.2s forwards; }
 .gate .lead, .gate label, .gate .alert, .gate .btn { animation-delay: 2.6s; }
-/* Opening: a cream circle grows from the middle, then the app shows. */
-.gate-stage.leaving::before { content: ""; position: absolute; inset: 0; z-index: 2; background: var(--creme);
-  clip-path: circle(0 at 50% 55%); animation: gate-open 0.95s cubic-bezier(0.7, 0, 0.2, 1) forwards; }
 .gate-stage.still *, .gate-stage.still *::after { animation-duration: 1ms !important; animation-delay: 0s !important; }
 @keyframes gate-brush { to { -webkit-mask-position: 0 0; mask-position: 0 0; } }
 @keyframes gate-glow { 40% { opacity: 0.35; } to { opacity: 0; } }
 @keyframes gate-reveal { to { clip-path: inset(0 0 0 0); } }
 @keyframes gate-up { to { opacity: 1; transform: none; } }
-@keyframes gate-open { to { clip-path: circle(150% at 50% 55%); } }
+/* From the password screen into the app (Tim's choice: look-through). The screen stays on top as a veil
+   while the app is drawn under it; a circle opens in it and you look into the app, as if stepping inside. */
+@property --hole { syntax: "<length>"; inherits: false; initial-value: 0px; }
+.arriving .foot { visibility: hidden; }
+.gate-stage.veil { position: fixed; inset: 0; z-index: 100; min-height: 0; background: var(--rood); }
+.veil.opening {
+  -webkit-mask: radial-gradient(circle at 50% 55%, transparent var(--hole), #000 calc(var(--hole) + 1px));
+          mask: radial-gradient(circle at 50% 55%, transparent var(--hole), #000 calc(var(--hole) + 1px));
+  animation: hole 1.3s cubic-bezier(0.7, 0, 0.2, 1) forwards; }
+.veil.opening .dancers { animation: through 1.3s cubic-bezier(0.7, 0, 0.2, 1) forwards; }
+.arriving #main .app { animation: settle 1.6s cubic-bezier(0.19, 1, 0.22, 1) both; }
+.arrive { opacity: 0; animation: arrive 0.9s cubic-bezier(0.19, 1, 0.22, 1) var(--d) forwards; }
+@keyframes hole { to { --hole: 150vmax; } }
+@keyframes through { from { transform: translateX(-50%); } to { transform: translateX(-50%) scale(1.25); opacity: 0.4; } }
+@keyframes settle { from { transform: scale(1.08); } to { transform: none; } }
+@keyframes arrive { from { opacity: 0; transform: translateY(18px); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+
 @media (prefers-reduced-motion: reduce) {
   .gate-stage *, .gate-stage *::after { animation-duration: 1ms !important; animation-delay: 0s !important; }
 }

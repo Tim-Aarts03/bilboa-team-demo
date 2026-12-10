@@ -4,7 +4,7 @@
 import {
   WAGE, addDays, dayTemplate, mondayOf, monthOf, paidMinutes, plannedMinutes, spanMinutes, staffingFor,
   toMinutes, wageFor, weekday, isForgotten,
-} from "./model.js";
+} from "./model.js?v=cb7979ec1d";
 
 /** The suggestion learns from the last 13 weeks (about three months) of schedules. */
 export const HISTORY_WEEKS = 13;

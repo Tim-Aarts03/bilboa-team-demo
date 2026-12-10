@@ -4,8 +4,8 @@
 import {
   addDays, availabilityWindow, dayTemplate, isWeekend, mondayOf, plannedMinutes, staffingFor, spanMinutes,
   toMinutes, fromMinutes, weekday, openingTime,
-} from "./model.js";
-import { sendPayroll } from "./planner.js";
+} from "./model.js?v=cb7979ec1d";
+import { sendPayroll } from "./planner.js?v=cb7979ec1d";
 
 /** Small seeded random generator (mulberry32). */
 export function rng(seed) {

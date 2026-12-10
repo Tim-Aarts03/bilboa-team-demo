@@ -2,7 +2,7 @@
 // not real security: the site is static, so someone who reads its code can get past it. That is fine
 // here because every name and number in the demo is made up. Only a hash of the password is stored.
 
-import { t } from "./i18n.js";
+import { t } from "./i18n.js?v=cb7979ec1d";
 
 export const PASS_HASH = "81fdff283ec2829b4002384ad18370f64e7a48618c45058e3d112d965e27f72e";
 const KEY = "bilboa-team-open";
@@ -46,11 +46,33 @@ export function gateView(error) {
 }
 
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
-/** The app opens through a growing cream circle; resolves when the next screen may show. */
-export function leaveGate(main) {
+/** Step 1, before the app is drawn: the password screen leaves <main> and stays on top as a veil. */
+export function liftGate(main) {
   const stage = main.querySelector("[data-gate-stage]");
-  if (!stage || calm()) return Promise.resolve();
-  stage.classList.add("leaving");
-  return new Promise((done) => setTimeout(done, 950));
+  if (!stage || calm()) return null;
+  stage.classList.add("still", "veil"); // moving it would replay the painting; it stays as it is now
+  document.body.append(stage);
+  return stage;
+}
+
+/**
+ * Step 2, the app is drawn under the veil (Tim chose this "look-through", 10 Dec 2026): a circle opens
+ * in the red screen, the dancers grow as you pass them, and the app settles in piece by piece.
+ */
+export async function arrive(veil, main) {
+  if (!veil) return;
+  scrollTo(0, 0);
+  const parts = main.querySelectorAll(".app-head > *, .seg, .panel:first-child > :not(.shifts), .panel:first-child .shifts > li, .fab");
+  parts.forEach((el, i) => {
+    el.classList.add("arrive");
+    el.style.setProperty("--d", `${380 + Math.min(i, 8) * 70}ms`);
+  });
+  document.body.classList.add("arriving");
+  veil.classList.add("opening");
+  await wait(1700);
+  veil.remove();
+  parts.forEach((el) => el.classList.remove("arrive"));
+  document.body.classList.remove("arriving");
 }
