@@ -25,14 +25,32 @@ export async function tryOpen(password) {
   return true;
 }
 
+/**
+ * Option B, Tim's choice (10 Dec 2026): on Bilboa red the dancers from the back of their menu are
+ * painted on in cream, then the name and the form appear. After a wrong password the screen stands
+ * still, so the animation does not play again for every attempt.
+ */
 export function gateView(error) {
   return `
-    <form class="gate" data-gate>
-      <span class="word">Bilboa</span>
-      <h1>${t`Team-app (concept)`}</h1>
-      <p class="lead">${t`Vul het wachtwoord in dat je hebt gekregen.`}</p>
-      <label>${t`Wachtwoord`}<input type="password" name="password" autocomplete="current-password" autocapitalize="none" required autofocus></label>
-      ${error ? `<p class="alert" role="alert">${t`Dat wachtwoord klopt niet.`}</p>` : ""}
-      <button class="btn full" type="submit">${t`Openen`}</button>
-    </form>`;
+    <section class="gate-stage${error ? " still" : ""}" data-gate-stage>
+      <div class="dancers" aria-hidden="true"></div>
+      <form class="gate" data-gate>
+        <span class="word">Bilboa</span>
+        <h1>${t`Team-app (concept)`}</h1>
+        <p class="lead">${t`Vul het wachtwoord in dat je hebt gekregen.`}</p>
+        <label>${t`Wachtwoord`}<input type="password" name="password" autocomplete="current-password" autocapitalize="none" required autofocus></label>
+        ${error ? `<p class="alert" role="alert">${t`Dat wachtwoord klopt niet.`}</p>` : ""}
+        <button class="btn full" type="submit">${t`Openen`}</button>
+      </form>
+    </section>`;
+}
+
+const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** The app opens through a growing cream circle; resolves when the next screen may show. */
+export function leaveGate(main) {
+  const stage = main.querySelector("[data-gate-stage]");
+  if (!stage || calm()) return Promise.resolve();
+  stage.classList.add("leaving");
+  return new Promise((done) => setTimeout(done, 950));
 }

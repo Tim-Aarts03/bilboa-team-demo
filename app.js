@@ -2,7 +2,7 @@
 // manager side (laptop). Phase 1 keeps everything in this browser, with made-up demo data.
 
 import { bindClock, clockView, resetClock } from "./clock-view.js";
-import { gateView, isOpen, tryOpen } from "./gate.js";
+import { gateView, isOpen, leaveGate, tryOpen } from "./gate.js";
 import { buildDemo } from "./demo-data.js";
 import { bindEmployee, employeeView, mountEmployee } from "./employee-view.js";
 import { lang, t } from "./i18n.js";
@@ -38,6 +38,7 @@ document.querySelector("#main").addEventListener("submit", async (ev) => {
   if (!form) return;
   ev.preventDefault();
   gateError = !(await tryOpen(new FormData(form).get("password")));
+  if (!gateError) await leaveGate(document.querySelector("#main"));
   render();
 });
 history.scrollRestoration = "manual"; // after a reload the app opens at the top, like a fresh start

@@ -372,12 +372,47 @@ body[data-view="medewerker"] .app { flex: 1 0 auto; display: flex; flex-directio
 .alert.small { font-size: 0.85rem; padding: 0.35rem 0.6rem; }
 .alert a { color: inherit; font-weight: 500; }
 
-/* Password screen for the shared demo link */
-.gate { max-width: 360px; margin: 0 auto; padding: 4rem 1.5rem 2rem; display: grid; gap: 1rem; }
-.gate h1 { font-size: 2rem; }
-.gate label { display: grid; gap: 0.35rem; font-size: 0.9rem; color: var(--grijs); }
-.gate input { font: inherit; font-size: 1.1rem; color: var(--inkt); padding: 0.75rem 0.85rem; border: 1.5px solid var(--lijn); border-radius: 12px; background: #fff; }
-.gate input:focus { border-color: var(--rood); outline: none; }
+/* Password screen for the shared demo link: option B, the dancers painted on in cream on Bilboa red. */
+body[data-view="gate"] { background: var(--rood); }
+body[data-view="gate"] .foot p, body[data-view="gate"] .maker { color: var(--creme) !important; }
+body[data-view="gate"] .rings { color: var(--creme); }
+.gate-stage { position: relative; min-height: 100dvh; overflow: hidden; display: grid; align-content: start; color: var(--creme);
+  padding: calc(env(safe-area-inset-top) + 10vh) 1.5rem 0; }
+.gate-stage .dancers { position: absolute; left: 50%; bottom: 0; width: min(720px, 135vw); aspect-ratio: 1190 / 922;
+  transform: translateX(-50%); background: url("dancers.png") 0 0 / 100% 100% no-repeat; pointer-events: none;
+  /* A soft-edged mask slides across, so the drawing appears as one brush stroke from left to right. */
+  -webkit-mask: linear-gradient(100deg, #000 40%, transparent 60%) 100% 0 / 260% 100% no-repeat;
+          mask: linear-gradient(100deg, #000 40%, transparent 60%) 100% 0 / 260% 100% no-repeat;
+  animation: gate-brush 2.6s cubic-bezier(0.55, 0.1, 0.25, 1) 0.3s forwards; }
+.gate-stage .dancers::after { content: ""; position: absolute; inset: 0; background: inherit; filter: blur(14px); opacity: 0;
+  animation: gate-glow 2.4s ease-out 2.6s forwards; }
+.gate { position: relative; z-index: 1; width: 100%; max-width: 340px; margin: 0 auto; display: grid; gap: 0.9rem; justify-items: stretch; text-align: center; }
+.gate .word { font-family: var(--tekst); font-weight: 600; font-size: clamp(3.2rem, 16vw, 5.4rem); line-height: 0.9; text-transform: uppercase;
+  letter-spacing: 0.02em; color: var(--creme); text-shadow: 3px 3px 0 var(--rood-donker);
+  clip-path: inset(0 0 100% 0); animation: gate-reveal 1.1s cubic-bezier(0.19, 1, 0.22, 1) 1.6s forwards; }
+.gate h1 { font-family: var(--tekst); font-weight: 600; font-size: 0.8rem; letter-spacing: 0.22em; text-transform: uppercase; color: var(--creme);
+  margin: -0.4rem 0 0.8rem; }
+.gate .lead { color: #fbe3c8; font-size: 0.95rem; }
+.gate label { display: grid; gap: 0.35rem; font-size: 0.9rem; color: #fbe3c8; text-align: left; }
+.gate input { font: inherit; font-size: 1.1rem; color: var(--inkt); padding: 0.75rem 0.85rem; border: 1.5px solid transparent; border-radius: 12px; background: #fff; }
+.gate input:focus { border-color: var(--inkt); outline: none; }
+.gate .btn { background: var(--inkt); border-color: var(--inkt); text-transform: uppercase; letter-spacing: 0.08em; padding: 0.85rem; }
+.gate .alert { background: var(--creme); }
+.gate h1, .gate .lead, .gate label, .gate .alert, .gate .btn { opacity: 0; transform: translateY(14px);
+  animation: gate-up 1.1s cubic-bezier(0.19, 1, 0.22, 1) 2.2s forwards; }
+.gate .lead, .gate label, .gate .alert, .gate .btn { animation-delay: 2.6s; }
+/* Opening: a cream circle grows from the middle, then the app shows. */
+.gate-stage.leaving::before { content: ""; position: absolute; inset: 0; z-index: 2; background: var(--creme);
+  clip-path: circle(0 at 50% 55%); animation: gate-open 0.95s cubic-bezier(0.7, 0, 0.2, 1) forwards; }
+.gate-stage.still *, .gate-stage.still *::after { animation-duration: 1ms !important; animation-delay: 0s !important; }
+@keyframes gate-brush { to { -webkit-mask-position: 0 0; mask-position: 0 0; } }
+@keyframes gate-glow { 40% { opacity: 0.35; } to { opacity: 0; } }
+@keyframes gate-reveal { to { clip-path: inset(0 0 0 0); } }
+@keyframes gate-up { to { opacity: 1; transform: none; } }
+@keyframes gate-open { to { clip-path: circle(150% at 50% 55%); } }
+@media (prefers-reduced-motion: reduce) {
+  .gate-stage *, .gate-stage *::after { animation-duration: 1ms !important; animation-delay: 0s !important; }
+}
 
 /* Footer: maker and demo note */
 .maker { display: inline-flex; align-items: center; gap: 0.5rem; color: var(--inkt) !important; font-size: 0.85rem !important; letter-spacing: 0.03em; }
@@ -385,5 +420,5 @@ body[data-view="medewerker"] .app { flex: 1 0 auto; display: flex; flex-directio
 .foot { width: 100%; max-width: 480px; margin: 0 auto; padding: 2rem 1rem 1.25rem; text-align: center; display: grid; gap: 0.3rem; justify-items: center; }
 .foot p { font-size: 0.78rem; color: var(--grijs); }
 body:not([data-view="medewerker"]) .foot { max-width: none; padding-bottom: 2rem; }
-body[data-view="gate"] .foot { padding-top: 2rem; }
+body[data-view="gate"] .foot { padding-top: 1.5rem; }
 body[data-view="gate"] #reset { display: none; }
