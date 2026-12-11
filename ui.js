@@ -1,7 +1,7 @@
 // Small formatting helpers shared by the screens.
 
-import { fullName } from "./demo-data.js?v=cb7979ec1d";
-import { locale, t, tr } from "./i18n.js?v=cb7979ec1d";
+import { fullName } from "./demo-data.js?v=31b1476192";
+import { locale, t, tr } from "./i18n.js?v=31b1476192";
 
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export const euro = (n) => new Intl.NumberFormat(locale(), { style: "currency", currency: "EUR" }).format(n);

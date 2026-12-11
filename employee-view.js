@@ -1,17 +1,17 @@
-// The employee app, made for a phone (Tim, 10 Dec 2026): three screens to swipe between
-// (my week, team, messages) and a menu button for the things you need now and then.
+// The employee app, made for a phone (Tim, 10 Dec 2026): four screens to swipe between
+// (my week, team, messages, learning: learn-view.js) and a menu button for the things you need now and then.
 
-import { fullName } from "./demo-data.js?v=cb7979ec1d";
-import { LANGS, chooseLang, langChoice, phoneLang, t, tr } from "./i18n.js?v=cb7979ec1d";
+import { fullName } from "./demo-data.js?v=31b1476192";
+import { LANGS, chooseLang, langChoice, phoneLang, t, tr } from "./i18n.js?v=31b1476192";
 import {
   BREAKS, addDays, availabilityWindow, canCorrect, checkCorrection, checkLeave, daysBetween, earnedInMonth, inbox,
   isRunning, LEAVE_HOURS_PER_DAY, lastPublishedDay, leaveBalance, leaveHours, localTime, monthOf, myWeeks,
   nextAvailability, paidMinutes, formatHours, swapCandidates, weekday,
-} from "./model.js?v=cb7979ec1d";
-import { ROLE, dateLabel, esc, euro, shortDate, teamList, time } from "./ui.js?v=cb7979ec1d";
+} from "./model.js?v=31b1476192";
+import { learnAct, learnPanel, learnSheet, learnTitle, mountLearn, resetLearn } from "./learn-view.js?v=31b1476192";
+import { ROLE, dateLabel, esc, euro, shortDate, teamList, time } from "./ui.js?v=31b1476192";
 
-const PANELS = ["week", "team", "berichten"];
-const SHEETS = ["beschikbaar", "verlof", "ruilen", "uren", "taal"];
+const SHEETS = ["beschikbaar", "verlof", "ruilen", "uren", "taal", "leren"];
 
 // Screen-only choices (which screen, which form is open); not part of the saved demo data.
 const ui = { panel: 0, menu: false, showPin: false, day: null, editing: null, swapShift: "", error: "", flash: "", draft: {} };
@@ -331,15 +331,16 @@ export function employeeView(context) {
   ctx = context;
   const sheet = SHEETS.includes(ctx.sub) ? ctx.sub : null;
   if (sheet) {
-    const titles = { beschikbaar: t`Beschikbaarheid`, verlof: t`Verlof`, ruilen: t`Dienst ruilen`, uren: t`Gewerkte uren en verdiend`, taal: t`Taal` };
-    const body = { beschikbaar: availabilitySheet, verlof: leaveSheet, ruilen: swapSheet, uren: hoursSheet, taal: langSheet }[sheet]();
+    // Body first, so the title follows a round the learning screen just closed.
+    const body = { beschikbaar: availabilitySheet, verlof: leaveSheet, ruilen: swapSheet, uren: hoursSheet, taal: langSheet, leren: () => learnSheet(ctx) }[sheet]();
+    const titles = { beschikbaar: t`Beschikbaarheid`, verlof: t`Verlof`, ruilen: t`Dienst ruilen`, uren: t`Gewerkte uren en verdiend`, taal: t`Taal`, leren: learnTitle() };
     return `<div class="app" data-view="employee">
       <header class="sheet-head"><a class="back" href="#medewerker">${icon("back")}<span>${t`Terug`}</span></a><h1>${titles[sheet]}</h1></header>
       <div class="sheet">${body}</div></div>`;
   }
   ui.menu = false;
   const count = inbox(ctx.state, ctx.state.me, localTime()).action.length;
-  const labels = [t`Mijn week`, t`Team`, t`Berichten`];
+  const labels = [t`Mijn week`, t`Team`, t`Berichten`, t`Leren`];
   return `<div class="app" data-view="employee">
     ${header()}
     <nav class="seg" aria-label="${t`Schermen`}">${labels.map((label, i) => `<button type="button" data-act="panel" data-i="${i}"
@@ -348,6 +349,7 @@ export function employeeView(context) {
       <section class="panel" aria-label="${labels[0]}">${weekPanel()}</section>
       <section class="panel" aria-label="${labels[1]}">${teamPanel()}</section>
       <section class="panel" aria-label="${labels[2]}">${messagesPanel()}</section>
+      <section class="panel" aria-label="${labels[3]}">${learnPanel(ctx.state)}</section>
     </div>
     <button type="button" class="fab" data-act="menu" aria-expanded="false" aria-controls="menu">
       <span class="bars" aria-hidden="true"></span>${t`Menu`}</button>
@@ -366,6 +368,7 @@ function showPanel(main, i) {
 
 /** After every render: put the pager back on the screen the employee was on. */
 export function mountEmployee(main) {
+  mountLearn(main);
   const pager = main.querySelector("[data-pager]");
   if (!pager) return;
   pager.scrollLeft = ui.panel * pager.clientWidth;
@@ -388,6 +391,10 @@ function toggleMenu(main, open = !ui.menu) {
 function act(kind, el, main) {
   const { state } = ctx;
   const find = (list) => list.find((x) => x.id === el.dataset.id);
+  if (kind.startsWith("learn-")) {
+    if (learnAct(kind, el, ctx)) ctx.render();
+    return;
+  }
   switch (kind) {
     case "panel": {
       const pager = main.querySelector("[data-pager]");
@@ -489,6 +496,7 @@ export function bindEmployee(main, context) {
     if (ev.target.dataset.act === "me") {
       ctx.state.me = ev.target.value;
       Object.assign(ui, { panel: 0, showPin: false, editing: null, swapShift: "", error: "", flash: "" });
+      resetLearn();
     } else if (ev.target.dataset.act === "swap-shift") {
       ui.swapShift = ev.target.value;
     } else return;

@@ -4,20 +4,13 @@
 import {
   addDays, availabilityWindow, dayTemplate, isWeekend, mondayOf, plannedMinutes, staffingFor, spanMinutes,
   toMinutes, fromMinutes, weekday, openingTime,
-} from "./model.js?v=cb7979ec1d";
-import { sendPayroll } from "./planner.js?v=cb7979ec1d";
+} from "./model.js?v=31b1476192";
+import { sendPayroll } from "./planner.js?v=31b1476192";
+import { rng } from "./random.js?v=31b1476192";
+import { LAST_LEVEL, finishRound, newProgress } from "./learn.js?v=31b1476192";
+import { CARD } from "./learn-cards.js?v=31b1476192";
 
-/** Small seeded random generator (mulberry32). */
-export function rng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export { rng };
 
 // Invented names; any match with a real person is chance.
 const FLOOR = [
@@ -174,11 +167,50 @@ export function buildDemo(today, seed = 7, now = null) {
   }
 
   // Payroll: the months before last month were sent already; last month is ready to send.
-  const state = { version: 4, seed, today, me: me.id, employees, managers, shifts, records, availability, leave, swaps, drafts: [], payroll: [] };
+  const learn = demoLearning(employees, me.id, today, seed);
+  // The card starts as Bilboa's own card; the manager can change it in the tab "Kaart".
+  const state = {
+    version: 6, seed, today, me: me.id, employees, managers, shifts, records, availability, leave, swaps, drafts: [], payroll: [],
+    learn, card: structuredClone(CARD), chapter: { n: 1, since: null },
+  };
   const lastMonth = addDays(`${today.slice(0, 7)}-01`, -1).slice(0, 7);
   const months = [...new Set(records.map((r) => r.date.slice(0, 7)))].filter((m) => m < lastMonth).sort();
   for (const m of months) sendPayroll(state, m, addDays(`${addDays(`${m}-28`, 7).slice(0, 7)}-01`, 2));
   return state;
+}
+
+/**
+ * Made-up learning progress (Tim: in the demo colleagues show invented levels, streaks and badges).
+ * Built by playing rounds through the real rules, so levels, streaks and badges always fit together.
+ * The demo employee has passed level 2, played the last 4 days but not today yet.
+ */
+export function demoLearning(employees, meId, today, seed = 7) {
+  const rand = rng(seed * 31 + 5);
+  const out = {};
+  for (const e of employees) {
+    const mine = e.id === meId;
+    const target = mine ? 2 : Math.floor(rand() * (LAST_LEVEL + 1));
+    const run = mine ? 4 : rand() < 0.12 ? 30 + Math.floor(rand() * 12) : rand() < 0.35 ? 0 : 1 + Math.floor(rand() * 9);
+    const last = mine || rand() < 0.4 ? addDays(today, -1) : today;
+    // Days in a row up to `last`, and before that loose days with gaps, so the streak is exactly `run`.
+    const days = [];
+    for (let i = run - 1; i >= 0; i--) days.push(addDays(last, -i));
+    let day = addDays(last, -run - 1);
+    for (let n = Math.max(0, target + 1 - run); n > 0; n--) {
+      days.unshift(day);
+      day = addDays(day, -(2 + Math.floor(rand() * 4)));
+    }
+    let p = newProgress();
+    for (const date of days) {
+      const climbing = p.level < target;
+      const level = climbing ? p.level + 1 : 1 + Math.floor(rand() * Math.max(1, p.level));
+      if (!climbing && p.level === 0) continue; // no level passed yet and none to aim for: this day stays empty
+      const correct = climbing ? (rand() < 0.3 ? 8 : 7) : 5 + Math.floor(rand() * 4);
+      p = finishRound(p, { level, correct, date }).progress;
+    }
+    out[e.id] = p;
+  }
+  return out;
 }
 
 export const fullName = (e) => `${e.first} ${e.last}`;

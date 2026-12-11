@@ -2,7 +2,7 @@
 // not real security: the site is static, so someone who reads its code can get past it. That is fine
 // here because every name and number in the demo is made up. Only a hash of the password is stored.
 
-import { t } from "./i18n.js?v=cb7979ec1d";
+import { t } from "./i18n.js?v=31b1476192";
 
 export const PASS_HASH = "81fdff283ec2829b4002384ad18370f64e7a48618c45058e3d112d965e27f72e";
 const KEY = "bilboa-team-open";

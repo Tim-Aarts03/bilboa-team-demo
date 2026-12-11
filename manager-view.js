@@ -1,20 +1,21 @@
 // The manager side, made for a laptop (Tim, 10 Dec 2026): overview, schedule with suggestion,
-// approving hours, requests, payroll connection (simulated in the demo) and the team.
+// approving hours, requests, payroll connection (simulated in the demo), the team and the learning card.
 
-import { fullName } from "./demo-data.js?v=cb7979ec1d";
-import { t, tr } from "./i18n.js?v=cb7979ec1d";
+import { cardAct, cardSubmit, cardTab } from "./card-admin.js?v=31b1476192";
+import { fullName } from "./demo-data.js?v=31b1476192";
+import { t, tr } from "./i18n.js?v=31b1476192";
 import {
   addDays, availabilityWindow, formatHours, leaveBalance, leaveHours, localTime, mondayOf, monthOf,
   paidMinutes,
-} from "./model.js?v=cb7979ec1d";
+} from "./model.js?v=31b1476192";
 import {
   approveRecord, approveSwap, blocker, costOf, dayWarnings, extraSlot, hasSkill, isoWeek, learnHabits, leaveConflicts,
   payrollCsv, payrollRows, publishWeek, recordFlags, sendPayroll, suggestWeek, toApprove, usePlannedEnd, weekDays,
   weekStatus,
-} from "./planner.js?v=cb7979ec1d";
-import { CONTRACT, DEPT, POSITION, ROLE, dateLabel, esc, euro, shortDate, teamList, time } from "./ui.js?v=cb7979ec1d";
+} from "./planner.js?v=31b1476192";
+import { CONTRACT, DEPT, POSITION, ROLE, dateLabel, esc, euro, shortDate, teamList, time } from "./ui.js?v=31b1476192";
 
-const TABS = ["", "rooster", "uren", "verzoeken", "salaris", "team"];
+const TABS = ["", "rooster", "uren", "verzoeken", "salaris", "team", "kaart"];
 
 // Screen-only choices; not part of the saved demo data.
 const ui = { week: null, month: null, flash: "", error: "" };
@@ -38,7 +39,7 @@ const flash = () => {
 };
 
 const tabLabel = (tab) => ({
-  "": t`Overzicht`, rooster: t`Rooster`, uren: t`Uren`, verzoeken: t`Verzoeken`, salaris: t`Salaris`, team: t`Team`,
+  "": t`Overzicht`, rooster: t`Rooster`, uren: t`Uren`, verzoeken: t`Verzoeken`, salaris: t`Salaris`, team: t`Team`, kaart: t`Kaart`,
 })[tab];
 
 // --- shared counts ---
@@ -372,7 +373,7 @@ export function managerView(context, sub = "") {
   const tab = TABS.includes(sub) ? sub : "";
   const c = counts();
   const badge = { uren: c.hours, verzoeken: c.swaps + c.leave };
-  const body = { "": overview, rooster: schedule, uren: hoursTab, verzoeken: requestsTab, salaris: payrollTab, team: teamTab }[tab]();
+  const body = { "": overview, rooster: schedule, uren: hoursTab, verzoeken: requestsTab, salaris: payrollTab, team: teamTab, kaart: () => cardTab(ctx.state, flash()) }[tab]();
   return `
     <div class="phone-only desk-note">
       <span class="word">Bilboa</span>
@@ -407,6 +408,14 @@ function act(name, el) {
   const draft = () => state.drafts.find((s) => s.id === id);
   const record = () => state.records.find((r) => r.id === id);
   const shiftOf = (r) => state.shifts.find((s) => s.id === r.shiftId) ?? null;
+  const card = cardAct(name, el, state);
+  if (card) {
+    ui.flash = card.flash ?? "";
+    ui.error = card.error ?? "";
+    ctx.save();
+    ctx.render();
+    return;
+  }
   switch (name) {
     case "open-week": ui.week = el.dataset.week; return; // the link itself opens the schedule
     case "week": ui.week = el.dataset.week; break;
@@ -492,6 +501,15 @@ export function bindManager(main, context) {
     const el = ev.target.closest("[data-act]");
     if (!el?.closest('[data-view="manager"]') || el.tagName === "SELECT" || el.disabled) return;
     act(el.dataset.act, el);
+  });
+  main.addEventListener("submit", (ev) => {
+    const form = ev.target.closest('form[data-card-form]');
+    if (!form?.closest('[data-view="manager"]')) return;
+    ev.preventDefault();
+    const res = cardSubmit(form, ctx.state);
+    ui.flash = res.flash ?? "";
+    ctx.save();
+    ctx.render();
   });
   main.addEventListener("change", (ev) => {
     const el = ev.target;
