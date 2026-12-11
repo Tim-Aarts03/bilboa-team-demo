@@ -1,15 +1,16 @@
 // The employee app, made for a phone (Tim, 10 Dec 2026): four screens to swipe between
 // (my week, team, messages, learning: learn-view.js) and a menu button for the things you need now and then.
 
-import { fullName } from "./demo-data.js?v=31b1476192";
-import { LANGS, chooseLang, langChoice, phoneLang, t, tr } from "./i18n.js?v=31b1476192";
+import { fullName } from "./demo-data.js?v=5770383364";
+import { LANGS, chooseLang, langChoice, phoneLang, t, tr } from "./i18n.js?v=5770383364";
 import {
-  BREAKS, addDays, availabilityWindow, canCorrect, checkCorrection, checkLeave, daysBetween, earnedInMonth, inbox,
+  BREAKS, addDays, availabilityDays, canCorrect, canSetAvailability, fillAvailability, checkCorrection, checkLeave, daysBetween, earnedInMonth, inbox,
   isRunning, LEAVE_HOURS_PER_DAY, lastPublishedDay, leaveBalance, leaveHours, localTime, monthOf, myWeeks,
-  nextAvailability, paidMinutes, formatHours, swapCandidates, weekday,
-} from "./model.js?v=31b1476192";
-import { learnAct, learnPanel, learnSheet, learnTitle, mountLearn, resetLearn } from "./learn-view.js?v=31b1476192";
-import { ROLE, dateLabel, esc, euro, shortDate, teamList, time } from "./ui.js?v=31b1476192";
+  nextAvailability, onboarding, paidMinutes, formatHours, swapCandidates, weekday,
+} from "./model.js?v=5770383364";
+import { isoWeek } from "./planner.js?v=5770383364";
+import { learnAct, learnPanel, learnSheet, learnTitle, mountLearn, resetLearn } from "./learn-view.js?v=5770383364";
+import { CONTRACT, ROLE, dateLabel, esc, euro, shortDate, teamList, time } from "./ui.js?v=5770383364";
 
 const SHEETS = ["beschikbaar", "verlof", "ruilen", "uren", "taal", "leren"];
 
@@ -72,11 +73,36 @@ function shiftCard(s, next) {
   </li>`;
 }
 
+/** Welcome card for a new employee (Sara, test round 2): what to do first, when the schedule comes, who to ask. */
+function welcome() {
+  const { state } = ctx;
+  const ob = onboarding(state, state.me);
+  if (!ob.show) return "";
+  const person = me();
+  const managers = state.managers.map((m) => esc(fullName(m))).join(t` en `);
+  const step = (done, label, action = "") => `<li class="${done ? "done" : ""}"><span class="tick" aria-hidden="true"></span>
+    <span>${label}${done ? `<span class="sr-only"> ${t`(klaar)`}</span>` : ""}</span>${done ? "" : action}</li>`;
+  const first = ob.first
+    ? t`Je eerste dienst: ${dateLabel(ob.first.date)}, ${time(ob.first)}.`
+    : t`Je eerste dienst: nog niet gepland. Het rooster staat steeds twee weken vooruit; zodra je bent ingeroosterd, zie je je diensten hier onder Mijn week.`;
+  return `<section class="card welcome">
+    <h2 class="title">${t`Welkom bij Bilboa, ${esc(person.first)}`}</h2>
+    <p>${first}</p>
+    <ul class="checklist">
+      ${step(ob.steps.pin, t`Bekijk je inklokcode bovenaan. Die is alleen van jou: deel hem niet.`)}
+      ${step(ob.steps.availability, t`Vul je beschikbaarheid in`, `<a class="link" href="#medewerker/beschikbaar">${t`Invullen`}</a>`)}
+      ${step(ob.steps.learn, t`Speel je eerste ronde Leren`, `<button type="button" class="link" data-act="panel" data-i="3">${t`Naar Leren`}</button>`)}
+    </ul>
+    <p class="small">${t`Je contract: ${tr(CONTRACT[person.contract]).toLowerCase()}, hooguit ${person.contractMax ?? 3} diensten per week.`}
+      ${t`Vragen? Je leidinggevenden zijn ${managers}.`}</p>
+  </section>`;
+}
+
 function weekPanel() {
   const { thisWeek, nextWeek } = myWeeks(ctx.state.shifts, ctx.state.me, ctx.state.today);
   const first = thisWeek[0] ?? nextWeek[0];
   const list = (shifts) => `<ul class="shifts">${shifts.map((s) => shiftCard(s, s === first)).join("")}</ul>`;
-  return `
+  return `${welcome()}
     <h2 class="title">${t`Deze week`}</h2>
     ${thisWeek.length ? list(thisWeek) : `<p class="empty">${t`Je hebt deze week geen diensten meer.`}</p>`}
     <h2 class="title soft">${t`Volgende week`}</h2>
@@ -126,6 +152,20 @@ function messagesPanel() {
       </div></li>`;
   };
   const infoItem = (i) => {
+    if (i.kind === "notice") {
+      const n = state.notices.find((x) => x.id === i.id);
+      if (n.kind === "hours") {
+        const r = n.record;
+        return `<li class="msg"><p>${t`Je manager heeft je uren aangepast:`}</p>
+          <p class="strong">${dateLabel(r.date)} · ${r.in}–${r.out} · ${breakLabel(r.breakMin)}</p>
+          <p class="small">${t`Eerst: ${n.was.in}–${n.was.out ?? "?"} · ${breakLabel(n.was.breakMin)}`}</p></li>`;
+      }
+      const when = `${dateLabel(n.shift.date)} · ${time(n.shift)} · ${tr(ROLE[n.shift.role])}`;
+      const what = { assigned: t`Je manager heeft je ingeroosterd:`, removed: t`Je manager heeft deze dienst van je weggehaald:`,
+        closed: t`Bilboa is die dag dicht. Je dienst vervalt:` }[n.kind];
+      return `<li class="msg"><p>${what}</p>
+        <p class="strong">${when}</p></li>`;
+    }
     if (i.kind === "leave") {
       const l = state.leave.find((x) => x.id === i.id);
       return `<li class="msg"><p>${t`Verlof ${shortDate(l.from)} – ${shortDate(l.to)}`}</p>${badge(l.status, LEAVE_STATUS()[l.status])}</li>`;
@@ -134,35 +174,60 @@ function messagesPanel() {
     const s = shiftById(w.shiftId);
     return `<li class="msg"><p>${t`Ruilen ${shortDate(s.date)} met ${esc(emp(w.to).first)}`}</p>${badge(w.status, SWAP_STATUS()[w.status])}</li>`;
   };
+  const changes = info.filter((i) => i.kind === "notice");
+  const requests = info.filter((i) => i.kind !== "notice");
   return `
     <h2 class="title">${t`Berichten`}</h2>
     ${flash()}
     ${action.length ? `<ul class="msgs">${action.map(actionItem).join("")}</ul>` : `<p class="empty">${t`Er wacht niets op je.`}</p>`}
-    ${info.length ? `<h2 class="title soft">${t`Je aanvragen`}</h2><ul class="msgs">${info.map(infoItem).join("")}</ul>` : ""}`;
+    ${changes.length ? `<h2 class="title soft">${t`Wijzigingen van je manager`}</h2><ul class="msgs">${changes.map(infoItem).join("")}</ul>` : ""}
+    ${requests.length ? `<h2 class="title soft">${t`Je aanvragen`}</h2><ul class="msgs">${requests.map(infoItem).join("")}</ul>` : ""}`;
 }
 
 // --- menu screens: things you need now and then ---
 
+/** One line per sheet that says which weeks already stand, so nobody fills in days that change nothing. */
+function fixedNote(fixed) {
+  if (!fixed.size) return "";
+  const weeks = [...new Set([...fixed].map(isoWeek))];
+  const which = weeks.length === 1 ? t`Week ${weeks[0]} staat al vast` : t`Week ${weeks.join(", ")} staan al vast`;
+  return `<p class="note-fixed">${which}${t`: het rooster is gepubliceerd. Die dagen kun je niet meer aanpassen; je ziet er je dienst of Vrij.`}</p>`;
+}
+
 function availabilitySheet() {
   const { state } = ctx;
-  const win = availabilityWindow(state.today);
+  const win = availabilityDays(state, state.me);
   const cells = [];
-  let filled = 0;
   for (let i = 0; i < weekday(win.from); i++) cells.push(`<span></span>`);
-  for (let d = win.from; d <= win.to; d = addDays(d, 1)) {
+  for (const d of win.days) {
+    // Approved leave: shown as "Verlof" and not tappable, whatever was filled in before.
+    if (win.leave.has(d)) {
+      cells.push(`<span class="cell leave" aria-label="${dateLabel(d)}: ${t`verlof`}"><span class="num">${Number(d.slice(8))}</span>
+        <span class="mark">${t`Verlof`}</span></span>`);
+      continue;
+    }
+    // Published week: the schedule stands, so the day shows the own shift (or "Vrij") and cannot be tapped.
+    if (win.fixed.has(d)) {
+      const shift = state.shifts.find((s) => s.empId === state.me && s.date === d);
+      const mark = shift ? shift.start : t`Vrij`;
+      const label = shift ? t`rooster staat vast, dienst ${time(shift)}` : t`rooster staat vast, vrij`;
+      cells.push(`<span class="cell fixed${shift ? " has-shift" : ""}" aria-label="${dateLabel(d)}: ${label}"><span class="num">${Number(d.slice(8))}</span>
+        <span class="mark">${mark}</span></span>`);
+      continue;
+    }
     const value = state.availability[`${state.me}:${d}`];
-    if (value) filled++;
     const status = value === "yes" ? t`beschikbaar` : value === "no" ? t`niet beschikbaar` : t`niet ingevuld`;
     cells.push(`<button type="button" data-act="avail" data-day="${d}" class="cell ${value ?? "unset"}"
       aria-label="${dateLabel(d)}: ${status}"><span class="num">${Number(d.slice(8))}</span>
       <span class="mark">${value === "yes" ? t`Ja` : value === "no" ? t`Nee` : ""}</span></button>`);
   }
   const heads = [0, 1, 2, 3, 4, 5, 6].map((i) => `<span class="head">${dateLabel(addDays(win.from, i), { weekday: "short" })}</span>`);
-  const total = daysBetween(win.from, win.to) + 1;
   return `
     <p class="lead">${t`${dateLabel(win.from)} tot en met ${dateLabel(win.to)}. Tik op een dag: ja, nee of leeg. De manager maakt hiermee het rooster.`}</p>
     <div class="card">
-      <p class="strong">${t`${filled} van ${total} dagen ingevuld`}</p>
+      <p class="strong">${t`${win.filled} van ${win.total} dagen ingevuld`}</p>
+      ${fixedNote(win.fixed)}
+      ${win.leave.size ? `<p class="small">${t`Dagen met goedgekeurd verlof staan op Verlof; daar plant de manager je niet in.`}</p>` : ""}
       <div class="cal">${heads.join("")}${cells.join("")}</div>
     </div>
     <button type="button" class="btn ghost full" data-act="avail-all" data-value="yes">${t`Lege dagen op ja`}</button>`;
@@ -388,6 +453,15 @@ function toggleMenu(main, open = !ui.menu) {
   if (open) main.querySelector(".menu-sheet")?.focus(); // keyboard users start inside the menu
 }
 
+/** A short note at the top that disappears by itself (Daan and Sara, test round 2: "was it saved?"). */
+function toast(text) {
+  document.querySelectorAll(".toast.saved").forEach((n) => n.remove());
+  const note = Object.assign(document.createElement("p"), { className: "toast saved", textContent: text });
+  note.setAttribute("role", "status");
+  document.body.append(note);
+  setTimeout(() => note.remove(), 2400);
+}
+
 function act(kind, el, main) {
   const { state } = ctx;
   const find = (list) => list.find((x) => x.id === el.dataset.id);
@@ -403,20 +477,29 @@ function act(kind, el, main) {
       return;
     }
     case "menu": toggleMenu(main); return;
-    case "pin": ui.showPin = !ui.showPin; break;
+    case "pin":
+      ui.showPin = !ui.showPin;
+      if (ui.showPin) ((state.onboarding ??= {})[state.me] ??= {}).pinSeen = true; // step 1 of the welcome checklist
+      break;
     case "lang": chooseLang(el.dataset.lang); break;
     case "fix": ui.editing = el.dataset.id; return; // the link itself opens the hours screen
     case "day": ui.day = el.dataset.day; break;
     case "avail": {
+      if (!canSetAvailability(state, state.me, el.dataset.day)) return;
       const key = `${state.me}:${el.dataset.day}`;
       const value = nextAvailability(state.availability[key]);
       if (value) state.availability[key] = value; else delete state.availability[key];
-      break;
+      ctx.save();
+      ctx.render();
+      toast(t`Opgeslagen`);
+      return;
     }
     case "avail-all": {
-      const win = availabilityWindow(state.today);
-      for (let d = win.from; d <= win.to; d = addDays(d, 1)) state.availability[`${state.me}:${d}`] ??= "yes";
-      break;
+      const n = fillAvailability(state, state.me);
+      ctx.save();
+      ctx.render();
+      toast(n ? t`Opgeslagen: ${n} dagen op ja.` : t`Alle dagen waren al ingevuld.`);
+      return;
     }
     case "leave-cancel": find(state.leave).status = "cancelled"; break;
     case "swap-cancel": find(state.swaps).status = "cancelled"; break;

@@ -2,10 +2,10 @@
 // cheeses that staff learn under "Leren", and starts a new chapter. On purpose no overview of who is at
 // which level: learning must stay fun, not a control tool (Tim).
 
-import { CARD, text } from "./learn-cards.js?v=31b1476192";
-import { MIN_PER_KIND, removeItem, saveItem, startChapterForAll } from "./learn.js?v=31b1476192";
-import { t } from "./i18n.js?v=31b1476192";
-import { dateLabel, esc } from "./ui.js?v=31b1476192";
+import { CARD, text } from "./learn-cards.js?v=5770383364";
+import { MIN_PER_KIND, removeItem, saveItem, startChapterForAll } from "./learn.js?v=5770383364";
+import { t } from "./i18n.js?v=5770383364";
+import { dateLabel, esc } from "./ui.js?v=5770383364";
 
 /** Screen-only: which item is open, a question waiting for "yes", and what the manager typed. */
 export const cardUi = { edit: null, confirm: null, draft: null, problems: [] };

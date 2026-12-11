@@ -1,24 +1,24 @@
 // The manager side, made for a laptop (Tim, 10 Dec 2026): overview, schedule with suggestion,
 // approving hours, requests, payroll connection (simulated in the demo), the team and the learning card.
 
-import { cardAct, cardSubmit, cardTab } from "./card-admin.js?v=31b1476192";
-import { fullName } from "./demo-data.js?v=31b1476192";
-import { t, tr } from "./i18n.js?v=31b1476192";
+import { cardAct, cardSubmit, cardTab } from "./card-admin.js?v=5770383364";
+import { fullName } from "./demo-data.js?v=5770383364";
+import { t, tr } from "./i18n.js?v=5770383364";
 import {
-  addDays, availabilityWindow, formatHours, leaveBalance, leaveHours, localTime, mondayOf, monthOf,
+  BREAKS, addDays, availabilityDays, availabilityWindow, formatHours, isNewcomer, leaveBalance, leaveHours, localTime, mondayOf, monthOf,
   paidMinutes,
-} from "./model.js?v=31b1476192";
+} from "./model.js?v=5770383364";
 import {
-  approveRecord, approveSwap, blocker, costOf, dayWarnings, extraSlot, hasSkill, isoWeek, learnHabits, leaveConflicts,
-  payrollCsv, payrollRows, publishWeek, recordFlags, sendPayroll, suggestWeek, toApprove, usePlannedEnd, weekDays,
-  weekStatus,
-} from "./planner.js?v=31b1476192";
-import { CONTRACT, DEPT, POSITION, ROLE, dateLabel, esc, euro, shortDate, teamList, time } from "./ui.js?v=31b1476192";
+  MAX_PER_DEPT, POSITIONS, addEmployee, addPublishedShift, approveRecord, approveSwap, blocker, canEditShift, correctRecord, costOf, dayMark, dayWarnings, extraSlot, hasSkill, isoWeek,
+  learnHabits, leaveConflicts, payrollCsv, payrollRows, publishWeek, reassignShift, recordFlags, removeShift, sendPayroll, setDayKind,
+  suggestWeek, toApprove, usePlannedEnd, weekDays, weekStatus,
+} from "./planner.js?v=5770383364";
+import { CONTRACT, DEPT, POSITION, ROLE, dateLabel, esc, euro, shortDate, teamList, time } from "./ui.js?v=5770383364";
 
 const TABS = ["", "rooster", "uren", "verzoeken", "salaris", "team", "kaart"];
 
 // Screen-only choices; not part of the saved demo data.
-const ui = { week: null, month: null, flash: "", error: "" };
+const ui = { week: null, month: null, flash: "", error: "", confirmRemove: null, editRecord: null, confirmClose: null, addOpen: false, addDraft: null };
 let ctx;
 
 const emp = (id) => ctx.state.employees.find((e) => e.id === id);
@@ -110,28 +110,88 @@ const WARN = (w) => ({
   bar: () => t`Geen bar-opener`,
   double: () => t`${firstOf(w.empId)} staat er twee keer in`,
   open: () => t`${w.count} niet ingevuld`,
+  closed: () => t`${w.count} diensten op een dichte dag`,
+  over: () => t`${tr(DEPT[w.dept])}: ${w.have}, feestdag ${w.need}`,
 })[w.kind]();
+
+// --- closed days and holidays (Anouk, test round 2) ---
+
+const DAY_KIND = () => ({ "": t`Gewone dag`, holiday: t`Feestdag`, closed: t`Dicht` });
+const HOLIDAY_NAME = (iso) => ({
+  "01-01": t`Nieuwjaarsdag`, "04-27": t`Koningsdag`, "12-25": t`Eerste kerstdag`, "12-26": t`Tweede kerstdag`, "12-31": t`Oudejaarsdag`,
+})[iso.slice(5)] ?? "";
+const holidayTag = (date) => (HOLIDAY_NAME(date) ? `<span class="holiname">${HOLIDAY_NAME(date)}</span>` : "");
+
+/** Normal day, holiday (with the manager's own staffing) or closed; before and after publishing. */
+function dayControl(date) {
+  const mark = dayMark(ctx.state, date);
+  const off = date < ctx.state.today ? "disabled" : "";
+  const select = `<select data-act="day-kind" data-date="${date}" aria-label="${t`Soort dag, ${dateLabel(date)}`}" ${off}>
+    ${Object.entries(DAY_KIND()).map(([v, label]) => `<option value="${v}" ${v === (mark?.kind ?? "") ? "selected" : ""}>${label}</option>`).join("")}</select>`;
+  const staff = mark?.kind === "holiday" ? ["floor", "kitchen"].map((dept) => `<label class="daystaff">${tr(DEPT[dept])}
+      <input type="number" min="0" max="${MAX_PER_DEPT}" value="${mark[dept]}" data-act="day-staff" data-date="${date}" data-dept="${dept}" ${off}></label>`).join("") : "";
+  return `<div class="daykind">${select}${staff}</div>`;
+}
+
+function closeConfirm(date) {
+  const n = ctx.state.shifts.filter((s) => s.date === date && s.empId).length;
+  return `<div class="confirm small" role="alert"><p>${t`Dag dichtzetten? ${n} diensten vervallen. Iedereen krijgt één bericht.`}</p>
+    <div class="row-actions"><button type="button" class="btn small" data-act="close-yes" data-date="${date}">${t`Ja, dichtzetten`}</button>
+    <button type="button" class="btn small ghost" data-act="close-no">${t`Nee`}</button></div></div>`;
+}
 
 const BLOCK = () => ({ busy: t`werkt al`, leave: t`verlof`, unavailable: t`kan niet`, unknown: t`niet ingevuld` });
 
-function chip(s, draft, all) {
-  const role = `<span class="role">${tr(ROLE[s.role])} · ${time(s)}</span>`;
-  if (!draft) return `<li class="chip"><span class="who">${nameOf(s.empId)}</span>${role}</li>`;
+/** People of the department who can do the role, free ones first, each with why they might not fit. */
+function personOptions(dept, role, date, all, ignoreId, selected, live = false) {
   const { state } = ctx;
-  const options = state.employees.filter((e) => e.dept === s.dept && hasSkill(e, s.role))
-    .map((e) => ({ e, why: blocker(state, e.id, s.date, all, s.id) }))
-    .sort((a, b) => Number(Boolean(a.why)) - Number(Boolean(b.why)) || a.e.first.localeCompare(b.e.first));
-  const problem = s.empId && blocker(state, s.empId, s.date, all, s.id);
+  // Published weeks were never asked for availability, so "not filled in" says nothing there.
+  const reason = (id) => {
+    const why = blocker(state, id, date, all, ignoreId);
+    return live && why === "unknown" ? null : why;
+  };
+  return state.employees.filter((e) => e.dept === dept && hasSkill(e, role))
+    .map((e) => ({ e, why: reason(e.id) }))
+    .sort((a, b) => Number(Boolean(a.why)) - Number(Boolean(b.why)) || a.e.first.localeCompare(b.e.first))
+    .map(({ e, why }) => `<option value="${e.id}" ${e.id === selected ? "selected" : ""}>${esc(fullName(e))}${why ? ` (${BLOCK()[why]})` : ""}</option>`)
+    .join("");
+}
+
+const X_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+
+/** mode: "draft" (concept), "live" (published, still changeable) or "fixed" (past or clocked in). */
+function chip(s, mode, all) {
+  const role = `<span class="role">${tr(ROLE[s.role])} · ${time(s)}</span>`;
+  if (mode === "fixed") return `<li class="chip"><span class="who">${nameOf(s.empId)}</span>${role}</li>`;
+  const { state } = ctx;
+  const found = s.empId && blocker(state, s.empId, s.date, all, s.id);
+  const problem = mode === "live" && found === "unknown" ? null : found;
+  const note = problem ? `<span class="chip-note">${BLOCK()[problem]}</span>`
+    : mode === "draft" && s.fresh ? `<span class="chip-note soft">${t`Nieuw: eerlijk aandeel`}</span>`
+    : mode === "draft" && s.why ? `<span class="chip-note soft" title="${t`Zo vaak stond deze persoon de afgelopen ${learned().weeks} weken op deze weekdag ingeroosterd`}">${t`${s.why} van ${learned().weeks} weken`}</span>` : "";
+  if (mode === "live" && ui.confirmRemove === s.id) {
+    return `<li class="chip edit warn"><span class="who">${nameOf(s.empId)}</span>${role}
+      <div class="confirm small" role="alert"><p>${t`Dienst weghalen? ${firstOf(s.empId)} krijgt een bericht.`}</p>
+        <div class="row-actions"><button type="button" class="btn small" data-act="pub-remove-yes" data-id="${s.id}">${t`Ja, weghalen`}</button>
+        <button type="button" class="btn small ghost" data-act="pub-remove-no">${t`Nee`}</button></div></div></li>`;
+  }
+  const live = mode === "live";
   return `<li class="chip edit ${s.empId ? "" : "open"} ${problem ? "warn" : ""}">
-    <select data-act="assign" data-id="${s.id}" aria-label="${t`Wie werkt deze dienst`}">
-      <option value="">${t`Niet ingevuld`}</option>
-      ${options.map(({ e, why }) => `<option value="${e.id}" ${e.id === s.empId ? "selected" : ""}>${esc(fullName(e))}${why ? ` (${BLOCK()[why]})` : ""}</option>`).join("")}
+    <select data-act="${live ? "pub-assign" : "assign"}" data-id="${s.id}" aria-label="${t`Wie werkt deze dienst`}">
+      ${live ? "" : `<option value="">${t`Niet ingevuld`}</option>`}
+      ${personOptions(s.dept, s.role, s.date, all, s.id, s.empId, live)}
     </select>
     ${role}
-    ${problem ? `<span class="chip-note">${BLOCK()[problem]}</span>` : s.why ? `<span class="chip-note soft" title="${t`Zo vaak stond deze persoon de afgelopen ${learned().weeks} weken op deze weekdag ingeroosterd`}">${t`${s.why} van ${learned().weeks} weken`}</span>` : ""}
-    <button type="button" class="x" data-act="remove" data-id="${s.id}" aria-label="${t`Dienst weghalen`}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    ${note}
+    <button type="button" class="x" data-act="${live ? "pub-remove" : "remove"}" data-id="${s.id}" aria-label="${t`Dienst weghalen`}">${X_ICON}</button>
   </li>`;
 }
+
+/** In a published week a new shift needs a person straight away, so "add" is a choice of person. */
+const addLive = (date, dept, all) => `<select class="add-live" data-act="pub-add" data-date="${date}" data-dept="${dept}" aria-label="${t`Dienst erbij`}">
+    <option value="">${t`+ Dienst erbij`}</option>
+    ${personOptions(dept, dept === "floor" ? "floor" : "kitchen", date, all, null, null, true)}
+  </select>`;
 
 let learnedCache = null;
 function learned() {
@@ -148,10 +208,10 @@ function schedule() {
   const draft = status === "draft";
   const list = (draft ? state.drafts : state.shifts).filter((s) => s.date >= monday && s.date <= addDays(monday, 6));
   const week = costOf(list, state.employees);
-  const warnings = weekDays(monday).map((d) => (status === "empty" ? [] : dayWarnings(d, list)));
+  const warnings = weekDays(monday).map((d) => (status === "empty" ? [] : dayWarnings(d, list, dayMark(state, d))));
   const warnCount = warnings.flat().length;
   const lead = {
-    published: t`Gepubliceerd: medewerkers zien dit rooster. Wijzigingen lopen via ruilverzoeken.`,
+    published: t`Gepubliceerd: medewerkers zien dit rooster. Wijzig je hier iets, dan krijgt de medewerker een bericht.`,
     draft: t`Concept: alleen jij ziet dit. Kies per dienst wie er werkt en publiceer daarna.`,
     empty: t`Nog geen rooster voor deze week.`,
   }[status];
@@ -168,18 +228,31 @@ function schedule() {
         <p class="muted">${t`Het voorstel volgt de vaste regels (opener, bar-opener, extra in het weekend, tot 01:30), kijkt wie beschikbaar is en leert van ${l.shiftCount} diensten uit de afgelopen ${l.weeks} weken wie je wanneer inroostert.`}</p>
         <div class="row-actions"><button type="button" class="btn" data-act="suggest" data-week="${monday}">${t`Maak voorstel`}</button>
           <button type="button" class="btn ghost" data-act="blank" data-week="${monday}">${t`Leeg rooster`}</button></div>
+      </section>
+      <section class="card">
+        <h3 class="sub">${t`Dichte dagen en feestdagen`}</h3>
+        <p class="small">${t`Zet een dag hier op dicht of feestdag voordat je het voorstel maakt. Een dichte dag krijgt geen diensten; bij een feestdag kies je zelf hoeveel mensen er werken.`}</p>
+        <ul class="rows daymarks">${weekDays(monday).map((d) => `<li><span>${shortDate(d)} ${holidayTag(d)}</span>${dayControl(d)}</li>`).join("")}</ul>
       </section>`;
   }
   const days = weekDays(monday).map((date, i) => {
     const day = list.filter((s) => s.date === date).sort((a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id));
     const cost = costOf(day, state.employees);
-    return `<section class="rday ${date === state.today ? "today" : ""}">
-      <header><strong>${dateLabel(date, { weekday: "short" })}</strong><span>${dateLabel(date, { day: "numeric", month: "short" })}</span>
+    const closed = dayMark(state, date)?.kind === "closed";
+    const head = `<header><strong>${dateLabel(date, { weekday: "short" })}</strong><span>${dateLabel(date, { day: "numeric", month: "short" })}</span>
         <span class="rcost">${euro(cost.amount)}</span></header>
+      ${holidayTag(date)}${dayControl(date)}${ui.confirmClose === date ? closeConfirm(date) : ""}`;
+    if (closed && !day.length) {
+      return `<section class="rday closed ${date === state.today ? "today" : ""}">${head}
+        <p class="closed-note">${t`Dicht. Niemand ingeroosterd.`}</p></section>`;
+    }
+    return `<section class="rday ${date === state.today ? "today" : ""}">
+      ${head}
       ${warnings[i].length ? `<ul class="warns">${warnings[i].map((w) => `<li>${WARN(w)}</li>`).join("")}</ul>` : `<p class="fine">${t`Bezetting op orde`}</p>`}
       ${["floor", "kitchen"].map((dept) => `<h3 class="dept">${tr(DEPT[dept])} <span class="count">${day.filter((s) => s.dept === dept && s.empId).length}</span></h3>
-        <ul class="chips">${day.filter((s) => s.dept === dept).map((s) => chip(s, draft, list)).join("")}</ul>
-        ${draft ? `<button type="button" class="link add" data-act="add" data-date="${date}" data-dept="${dept}">${t`Dienst erbij`}</button>` : ""}`).join("")}
+        <ul class="chips">${day.filter((s) => s.dept === dept).map((s) => chip(s, draft ? "draft" : canEditShift(state, s) ? "live" : "fixed", list)).join("")}</ul>
+        ${draft ? `<button type="button" class="link add" data-act="add" data-date="${date}" data-dept="${dept}">${t`Dienst erbij`}</button>`
+          : date >= state.today ? addLive(date, dept, list) : ""}`).join("")}
     </section>`;
   }).join("");
   return `${nav}<p class="muted">${lead}</p>${flash()}
@@ -199,10 +272,32 @@ function schedule() {
 // --- hours ---
 
 const BREAK = (min) => (min ? t`${min} min` : t`Geen`);
+const BREAK_LONG = (min) => ({ 0: t`Geen pauze`, 15: t`15 min (rookpauze)`, 30: t`30 min`, 60: t`1 uur` })[min];
+
+/** The manager's own correction of one hours line: times and break, before approving. */
+function hoursForm(r, s) {
+  return `<tr class="edit-row"><td colspan="8">
+    <form class="form inline" data-hours-form data-id="${r.id}">
+      <p class="wide small">${s ? t`Gepland: ${time(s)}` : t`Niet ingeroosterd: er is geen geplande tijd.`}
+        ${t`${firstOf(r.empId)} krijgt een bericht in de app.`}</p>
+      <label>${t`Begin`}<input type="time" name="in" value="${r.in}" required></label>
+      <label>${t`Eind`}<input type="time" name="out" value="${r.out ?? ""}" required></label>
+      <label>${t`Pauze`}<select name="breakMin">${BREAKS.map((b) => `<option value="${b}" ${b === r.breakMin ? "selected" : ""}>${BREAK_LONG(b)}</option>`).join("")}</select></label>
+      <div class="row-actions"><button class="btn small" type="submit">${t`Opslaan`}</button>
+        <button class="btn small ghost" type="button" data-act="hours-edit-cancel">${t`Annuleren`}</button></div>
+    </form></td></tr>`;
+}
+
+const HOURS_ERROR = () => ({
+  missing: t`Vul begin- en eindtijd in.`, same: t`Begin en eind zijn gelijk.`,
+  long: t`Meer dan 14 uur: klopt dat? Controleer de tijden.`, break: t`De pauze is langer dan de dienst.`,
+  approved: t`Deze uren zijn al goedgekeurd.`, gone: t`Deze uren bestaan niet meer.`,
+});
 const FLAG = (f) => ({
   forgot: () => t`Niet uitgeklokt`,
   unplanned: () => t`Niet ingeroosterd`,
   corrected: () => t`Aangepast door medewerker`,
+  managerFixed: () => t`Aangepast door manager`,
   plannedEnd: () => t`Eindtijd uit rooster`,
   late: () => t`${f.min} min later begonnen`,
   longer: () => t`${f.min} min langer`,
@@ -229,18 +324,20 @@ function hoursTab() {
         <tbody>${list.filter((r) => r.date === date).map((r) => {
           const s = shiftOf(r);
           const flags = recordFlags(r, s);
-          return `<tr>
+          const was = r.orig ? `<span class="was">${t`was ${r.orig.in}–${r.orig.out ?? "?"}, ${BREAK_LONG(r.orig.breakMin).toLowerCase()}`}</span>` : "";
+          return `<tr ${ui.editRecord === r.id ? 'class="editing"' : ""}>
             <td>${nameOf(r.empId)}</td>
             <td class="num">${s ? time(s) : "–"}</td>
-            <td class="num">${r.in}–${r.out ?? "?"}</td>
+            <td class="num">${r.in}–${r.out ?? "?"}${was}</td>
             <td>${r.out ? BREAK(r.breakMin) : "–"}</td>
             <td>${r.meal ? t`Ja` : "–"}</td>
             <td class="num">${r.out ? hours(paidMinutes(r)) : "–"}</td>
             <td>${flags.map((f) => `<span class="badge ${f.kind === "forgot" ? "open" : "note"}">${FLAG(f)}</span>`).join(" ")}</td>
             <td class="act">${r.out
               ? `<button type="button" class="btn small" data-act="approve" data-id="${r.id}">${t`Goedkeuren`}</button>`
-              : s ? `<button type="button" class="btn small ghost" data-act="planned-end" data-id="${r.id}">${t`Eindtijd rooster gebruiken`}</button>` : ""}</td>
-          </tr>`;
+              : s ? `<button type="button" class="btn small ghost" data-act="planned-end" data-id="${r.id}">${t`Eindtijd rooster gebruiken`}</button>` : ""}
+              ${ui.editRecord === r.id ? "" : `<button type="button" class="link" data-act="hours-edit" data-id="${r.id}">${t`Aanpassen`}</button>`}</td>
+          </tr>${ui.editRecord === r.id ? hoursForm(r, s) : ""}`;
         }).join("")}</tbody>
       </table>
     </section>`).join("")}`;
@@ -344,23 +441,77 @@ function payrollTab() {
 
 // --- team ---
 
+const LANG_NAME = { nl: "Nederlands", en: "English", es: "Español" };
+
+/** Adding an employee (test rounds 1 and 2): the PIN is made by the app, random and not easy to guess. */
+function addForm() {
+  const d = ui.addDraft ?? { dept: "floor", position: "floor", contract: "zero", contractMax: 3, wage: 18, lang: "nl", leaveHours: 0 };
+  const opt = (value, label, chosen) => `<option value="${value}" ${String(value) === String(chosen) ? "selected" : ""}>${label}</option>`;
+  if (!ui.addOpen) {
+    return `<div class="tabhead"><h2>${t`Team`} <span class="count">${ctx.state.employees.length}</span></h2>
+      <button type="button" class="btn" data-act="add-open">${t`Medewerker toevoegen`}</button></div>`;
+  }
+  return `<h2>${t`Team`} <span class="count">${ctx.state.employees.length}</span></h2>
+    <section class="card">
+      <h3 class="sub">${t`Medewerker toevoegen`}</h3>
+      <form class="form addemp" data-add-form>
+        <label>${t`Voornaam`}<input type="text" name="first" maxlength="40" value="${esc(d.first ?? "")}" required></label>
+        <label>${t`Achternaam`}<input type="text" name="last" maxlength="40" value="${esc(d.last ?? "")}" required></label>
+        <label>${t`Afdeling`}<select name="dept">${Object.keys(POSITIONS).map((k) => opt(k, tr(DEPT[k]), d.dept)).join("")}</select></label>
+        <label>${t`Functie`}<select name="position">${Object.entries(POSITIONS).map(([dept, list]) =>
+          `<optgroup label="${tr(DEPT[dept])}">${list.map((p) => opt(p, tr(POSITION[p]), d.position)).join("")}</optgroup>`).join("")}</select></label>
+        <label>${t`Contract`}<select name="contract">${Object.keys(CONTRACT).map((k) => opt(k, tr(CONTRACT[k]), d.contract)).join("")}</select></label>
+        <label>${t`Maximaal diensten per week`}<input type="number" name="contractMax" min="1" max="7" value="${esc(d.contractMax)}" required></label>
+        <label>${t`Uurloon (euro)`}<input type="number" name="wage" min="0.01" max="100" step="0.01" value="${esc(d.wage)}" required></label>
+        <label>${t`Verlofuren per jaar (alleen vast contract)`}<input type="number" name="leaveHours" min="0" max="400" value="${esc(d.leaveHours ?? 0)}"></label>
+        <label>${t`Taal`}<select name="lang">${Object.entries(LANG_NAME).map(([k, name]) => opt(k, name, d.lang)).join("")}</select></label>
+        <p class="wide small">${t`De app maakt zelf een inklokcode die niet makkelijk te raden is. De nieuwe medewerker ziet die in de eigen app en krijgt een welkomstscherm.`}</p>
+        <div class="row-actions wide"><button class="btn" type="submit">${t`Toevoegen`}</button>
+          <button class="btn ghost" type="button" data-act="add-close">${t`Annuleren`}</button></div>
+      </form>
+    </section>`;
+}
+
+const ADD_ERROR = () => ({
+  name: t`Vul voor- en achternaam in (hooguit 40 tekens).`,
+  dept: t`Kies een afdeling.`,
+  position: t`Deze functie hoort niet bij die afdeling.`,
+  contract: t`Kies een contract.`,
+  max: t`Kies 1 tot 7 diensten per week.`,
+  wage: t`Vul een uurloon in, bijvoorbeeld 18,00.`,
+  leave: t`Vul de verlofuren in: 0 tot 400.`,
+  lang: t`Kies een taal.`,
+});
+
+function saveEmployee(form) {
+  const data = Object.fromEntries(new FormData(form));
+  const res = addEmployee(ctx.state, data, () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32);
+  if (res.error) {
+    ui.addDraft = data;
+    ui.error = ADD_ERROR()[res.error];
+  } else {
+    const e = res.employee;
+    Object.assign(ui, { addOpen: false, addDraft: null });
+    ui.flash = t`${esc(fullName(e))} is toegevoegd. Inklokcode: ${e.pin}. Geef die persoonlijk door; ${esc(e.first)} ziet hem ook in de eigen app.`;
+  }
+  ctx.save();
+  ctx.render();
+}
+
 function teamTab() {
   const { state } = ctx;
   const month = monthOf(state.today);
-  const win = availabilityWindow(state.today);
-  const days = [];
-  for (let d = win.from; d <= win.to; d = addDays(d, 1)) days.push(d);
-  return `<h2>${t`Team`} <span class="count">${state.employees.length}</span></h2>
+  return `${addForm()}${flash()}
     <section class="card">
       <table class="table">
         <thead><tr><th>${t`Naam`}</th><th>${t`Afdeling`}</th><th>${t`Functie`}</th><th>${t`Contract`}</th>
           <th class="num">${t`Uren deze maand`}</th><th class="num">${t`Verlof over`}</th><th class="num">${t`Beschikbaarheid ingevuld`}</th></tr></thead>
         <tbody>${state.employees.map((e) => {
           const min = state.records.filter((r) => r.empId === e.id && monthOf(r.date) === month).reduce((m, r) => m + paidMinutes(r), 0);
-          const filled = days.filter((d) => state.availability[`${e.id}:${d}`]).length;
-          return `<tr><td>${esc(fullName(e))}</td><td>${tr(DEPT[e.dept])}</td><td>${tr(POSITION[e.position])}</td><td>${tr(CONTRACT[e.contract])}</td>
+          const { filled, total } = availabilityDays(state, e.id); // approved leave needs no answer
+          return `<tr><td>${esc(fullName(e))}${isNewcomer(e, state.today) ? ` <span class="badge note">${t`Nieuw`}</span>` : ""}</td><td>${tr(DEPT[e.dept])}</td><td>${tr(POSITION[e.position])}</td><td>${tr(CONTRACT[e.contract])}</td>
             <td class="num">${hours(min)}</td><td class="num">${e.contract === "fixed" ? t`${leaveBalance(e, state.leave).left} uur` : "–"}</td>
-            <td class="num ${filled < days.length ? "short" : ""}">${filled}/${days.length}</td></tr>`;
+            <td class="num ${filled < total ? "short" : ""}">${filled}/${total}</td></tr>`;
         }).join("")}</tbody>
       </table>
     </section>`;
@@ -451,9 +602,31 @@ function act(name, el) {
       ui.flash = t`Gepubliceerd: ${n} diensten staan nu in de app van de medewerkers.`;
       break;
     }
+    case "close-no": ui.confirmClose = null; break;
+    case "close-yes": {
+      ui.confirmClose = null;
+      const date = el.dataset.date;
+      const res = setDayKind(state, date, "closed");
+      if (res.error) ui.error = DAY_ERROR()[res.error];
+      else ui.flash = t`${shortDate(date)} staat op dicht. ${res.removed} diensten vervallen; iedereen krijgt één bericht.`;
+      break;
+    }
+    case "add-open": ui.addOpen = true; break;
+    case "add-close": Object.assign(ui, { addOpen: false, addDraft: null }); break;
+    case "pub-remove": ui.confirmRemove = id; break;
+    case "pub-remove-no": ui.confirmRemove = null; break;
+    case "pub-remove-yes": {
+      ui.confirmRemove = null;
+      const name = firstOf(state.shifts.find((s) => s.id === id)?.empId);
+      if (removeShift(state, id)) ui.error = CHANGE_ERROR().locked;
+      else ui.flash = t`Dienst weggehaald. ${name} krijgt een bericht.`;
+      break;
+    }
     case "add": state.drafts.push(extraSlot(el.dataset.date, el.dataset.dept, state.drafts)); break;
     case "remove": state.drafts = state.drafts.filter((s) => s !== draft()); break;
-    case "approve": approveRecord(record()); break;
+    case "approve": approveRecord(record()); if (ui.editRecord === id) ui.editRecord = null; break;
+    case "hours-edit": ui.editRecord = id; break;
+    case "hours-edit-cancel": ui.editRecord = null; break;
     case "approve-routine": {
       const list = toApprove(state.records, state.today, now()).filter((r) => !recordFlags(r, shiftOf(r)).length);
       list.forEach(approveRecord);
@@ -492,6 +665,76 @@ function act(name, el) {
   ctx.render();
 }
 
+const DAY_ERROR = () => ({
+  past: t`Deze dag is al voorbij.`,
+  locked: t`Op deze dag is al iemand ingeklokt. Haal de diensten één voor één weg.`,
+});
+
+/** The manager chooses normal day, holiday or closed. Closing a published day asks first (it sends messages). */
+function changeDay(el) {
+  const { state } = ctx;
+  const date = el.dataset.date;
+  if (el.dataset.act === "day-staff") {
+    setDayKind(state, date, "holiday", { [el.dataset.dept]: el.value });
+  } else {
+    const kind = el.value || null;
+    const wasClosed = dayMark(state, date)?.kind === "closed";
+    if (kind === "closed" && state.shifts.some((s) => s.date === date)) {
+      ui.confirmClose = date;
+      ctx.render();
+      return;
+    }
+    ui.confirmClose = null;
+    const res = setDayKind(state, date, kind);
+    if (res.error) ui.error = DAY_ERROR()[res.error];
+    else if (kind === "closed") ui.flash = t`${shortDate(date)} staat op dicht. Het voorstel plant deze dag niet in.`;
+    else if (kind === "holiday") ui.flash = t`${shortDate(date)} is een feestdag. Kies hoeveel mensen er werken.`;
+    else ui.flash = wasClosed && weekStatus(state, mondayOf(date)) !== "empty"
+      ? t`${shortDate(date)} is weer open. Voeg diensten toe of maak het voorstel opnieuw.`
+      : t`${shortDate(date)} is weer een gewone dag.`;
+  }
+  ctx.save();
+  ctx.render();
+}
+
+const CHANGE_ERROR = () => ({
+  busy: t`Die persoon werkt die dag al. Iemand mag maar één dienst per dag hebben.`,
+  locked: t`Deze dienst is al begonnen of voorbij en kan niet meer veranderen.`,
+  skill: t`Deze persoon kan deze dienst niet doen.`,
+  gone: t`Deze dienst bestaat niet meer.`,
+  closed: t`Op deze dag is Bilboa dicht.`,
+});
+
+/** A change to a published week: the same day rule as publishing, and a message to the employee. */
+function changeLive(el) {
+  const { state } = ctx;
+  if (!el.value) return;
+  let error;
+  if (el.dataset.act === "pub-add") error = addPublishedShift(state, el.dataset.date, el.dataset.dept, el.value).error;
+  else {
+    error = reassignShift(state, el.dataset.id, el.value);
+    if (error === "same") error = null;
+  }
+  if (error) ui.error = CHANGE_ERROR()[error];
+  else ui.flash = t`Aangepast. ${firstOf(el.value)} krijgt een bericht in de app.`;
+  ctx.save();
+  ctx.render();
+}
+
+/** The manager's correction of an hours line; the employee gets a message, approving stays a separate step. */
+function saveHours(form) {
+  const data = Object.fromEntries(new FormData(form));
+  const r = ctx.state.records.find((x) => x.id === form.dataset.id);
+  const error = correctRecord(ctx.state, form.dataset.id, data);
+  if (error) ui.error = HOURS_ERROR()[error];
+  else {
+    ui.editRecord = null;
+    ui.flash = t`Uren aangepast. ${firstOf(r.empId)} krijgt een bericht. Keur ze daarna goed.`;
+  }
+  ctx.save();
+  ctx.render();
+}
+
 /** Listeners go on <main> once; every render replaces only its content. */
 export function bindManager(main, context) {
   ctx = context;
@@ -503,6 +746,18 @@ export function bindManager(main, context) {
     act(el.dataset.act, el);
   });
   main.addEventListener("submit", (ev) => {
+    const addFormEl = ev.target.closest("form[data-add-form]");
+    if (addFormEl?.closest('[data-view="manager"]')) {
+      ev.preventDefault();
+      saveEmployee(addFormEl);
+      return;
+    }
+    const hoursForm = ev.target.closest("form[data-hours-form]");
+    if (hoursForm?.closest('[data-view="manager"]')) {
+      ev.preventDefault();
+      saveHours(hoursForm);
+      return;
+    }
     const form = ev.target.closest('form[data-card-form]');
     if (!form?.closest('[data-view="manager"]')) return;
     ev.preventDefault();
@@ -513,7 +768,16 @@ export function bindManager(main, context) {
   });
   main.addEventListener("change", (ev) => {
     const el = ev.target;
-    if (el.dataset.act !== "assign" || !el.closest('[data-view="manager"]')) return;
+    if (!el.closest('[data-view="manager"]')) return;
+    if (el.dataset.act === "day-kind" || el.dataset.act === "day-staff") {
+      changeDay(el);
+      return;
+    }
+    if (el.dataset.act === "pub-assign" || el.dataset.act === "pub-add") {
+      changeLive(el);
+      return;
+    }
+    if (el.dataset.act !== "assign") return;
     const s = ctx.state.drafts.find((x) => x.id === el.dataset.id);
     s.empId = el.value || null;
     s.why = 0; // chosen by the manager, not by the suggestion

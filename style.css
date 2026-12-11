@@ -178,7 +178,7 @@ body[data-view="medewerker"] .app { flex: 1 0 auto; display: flex; flex-directio
 .form { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; align-items: end; }
 .form label { display: grid; gap: 0.3rem; font-size: 0.85rem; color: var(--grijs); min-width: 0; }
 .form .wide, .form > .btn { grid-column: 1 / -1; }
-.form input[type="date"], .form input[type="time"], .form input[type="text"], .form select {
+.form input[type="date"], .form input[type="number"], .form input[type="time"], .form input[type="text"], .form select {
   font: inherit; font-size: 1rem; color: var(--inkt); padding: 0.65rem 0.75rem; border: 1.5px solid var(--lijn); border-radius: 12px;
   background: #fff; width: 100%; min-width: 0; -webkit-appearance: none; appearance: none;
 }
@@ -186,7 +186,7 @@ body[data-view="medewerker"] .app { flex: 1 0 auto; display: flex; flex-directio
 .form label.check input { width: 1.2rem; height: 1.2rem; accent-color: var(--rood); }
 
 /* Availability calendar */
-.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.3rem; }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.3rem; }
 .cal .head { font-size: 0.7rem; text-transform: uppercase; text-align: center; color: var(--grijs); }
 .cal .cell {
   min-height: 3rem; border-radius: 10px; border: 1.5px solid var(--lijn); background: #fff; cursor: pointer;
@@ -197,6 +197,11 @@ body[data-view="medewerker"] .app { flex: 1 0 auto; display: flex; flex-directio
 .cal .yes { background: var(--groen-bg); border-color: #a9c79a; color: var(--groen); }
 .cal .no { background: #f8dcd4; border-color: #e1a596; color: var(--rood-donker); }
 .cal .unset { border-style: dashed; color: var(--grijs); }
+/* A day of a published week: the schedule stands, nothing to tap. */
+.cal .fixed { background: #ece7de; border-color: #ece7de; color: var(--grijs); cursor: default; }
+.cal .fixed.has-shift { color: var(--inkt); }
+.cal .fixed.has-shift .mark { font-weight: 500; }
+.note-fixed { margin: 0.4rem 0 0.8rem; padding: 0.55rem 0.75rem; border: 1px solid #d9d1c4; background: #ece7de; border-radius: 10px; font-size: 0.9rem; }
 
 /* Menu button and sheet */
 .fab {
@@ -450,6 +455,11 @@ body[data-view="medewerker"] .app { flex: 1 0 auto; display: flex; flex-directio
 .chip .x:hover { background: var(--creme-diep); color: var(--rood); }
 .chip .x svg { width: 100%; height: 100%; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; }
 .link.add { justify-self: start; font-size: 0.82rem; margin-top: 0.15rem; }
+.add-live { justify-self: start; max-width: 100%; margin-top: 0.15rem; font: inherit; font-size: 0.82rem; color: var(--rood-donker); border: 1.5px dashed var(--lijn); border-radius: 8px; padding: 0.2rem 0.4rem; background: none; cursor: pointer; }
+.add-live:hover, .add-live:focus { border-color: var(--rood); outline: none; }
+.chip .confirm.small { padding: 0.5rem 0.6rem; gap: 0.4rem; font-size: 0.82rem; border-radius: 10px; margin-top: 0.2rem; }
+.chip .confirm .row-actions { gap: 0.3rem; }
+.chip .confirm .btn.small { padding: 0.2rem 0.6rem; font-size: 0.8rem; }
 .weekfoot { grid-template-columns: repeat(3, auto) 1fr; align-items: center; gap: 2.5rem; }
 .row-actions.end { justify-content: flex-end; }
 
@@ -557,3 +567,42 @@ body[data-view="gate"] #reset { display: none; }
 .chapter { display: grid; grid-template-columns: minmax(12rem, 1fr) 2fr; gap: 1.5rem; align-items: start; }
 .chapter-text { display: grid; gap: 0.6rem; justify-items: start; }
 .card-lists { align-items: start; }
+
+/* Hours: the manager corrects a line before approving (test round 2). */
+.table .was { display: block; font-size: 0.75rem; color: var(--grijs); }
+.table td.act { text-align: right; }
+.table td.act .link { display: block; margin: 0.3rem 0 0 auto; }
+.table tr.editing td { border-bottom: 0; }
+.table tr.edit-row td { background: var(--creme); padding: 0.75rem; }
+.form.inline { grid-template-columns: repeat(3, minmax(7rem, 10rem)) auto; justify-content: start; }
+.form.inline .row-actions { align-self: end; }
+
+/* Closed days and holidays (test round 2). */
+.daykind { display: flex; flex-wrap: wrap; gap: 0.3rem 0.5rem; align-items: center; }
+.daykind select, .daystaff input { font: inherit; font-size: 0.8rem; padding: 0.2rem 0.35rem; border: 1px solid var(--lijn); border-radius: 8px; background: #fff; color: var(--inkt); }
+.daykind select { max-width: 100%; }
+.daystaff { display: flex; align-items: center; gap: 0.25rem; font-size: 0.75rem; color: var(--grijs); }
+.daystaff input { width: 3.2rem; }
+.holiname { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--rood-donker); font-weight: 600; }
+.rday > .confirm.small { padding: 0.5rem 0.6rem; gap: 0.4rem; font-size: 0.82rem; border-radius: 10px; }
+.rday > .confirm .btn.small { padding: 0.2rem 0.6rem; font-size: 0.8rem; }
+.rday.closed { background: repeating-linear-gradient(135deg, var(--kaart) 0 10px, var(--creme) 10px 20px); }
+.closed-note { font-family: var(--kop); font-weight: 700; color: var(--grijs); margin-top: 0.4rem; }
+.daymarks li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.daymarks .holiname { margin-left: 0.5rem; }
+
+/* A new employee: welcome card with checklist (test round 2), and the manager's add form. */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.welcome { display: grid; gap: 0.6rem; box-shadow: 0 0 0 1.5px var(--rood), var(--schaduw); margin-bottom: 1rem; }
+.welcome .title { margin: 0; }
+.checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.checklist li { display: grid; grid-template-columns: 1.3rem 1fr auto; gap: 0.6rem; align-items: start; }
+.checklist .tick { width: 1.2rem; height: 1.2rem; border-radius: 50%; border: 1.5px solid var(--rood); margin-top: 0.1rem; }
+.checklist li.done .tick { background: var(--rood) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12l4 4 8-8' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E") center / 80% no-repeat; }
+.checklist li.done > span:nth-child(2) { color: var(--grijs); text-decoration: line-through; }
+.checklist .link { white-space: nowrap; }
+.form.addemp { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* Availability: approved leave is shown, not tappable (test round 2). */
+.cal .leave { background: var(--creme-diep); border-style: solid; border-color: var(--creme-diep); color: var(--grijs); cursor: default; }
+.toast.saved { animation-duration: 2.4s; }

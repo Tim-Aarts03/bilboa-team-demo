@@ -1,13 +1,13 @@
 // The app shell: the employee app (phone), the clock-in screen in the restaurant and the
 // manager side (laptop). Phase 1 keeps everything in this browser, with made-up demo data.
 
-import { bindClock, clockView, resetClock } from "./clock-view.js?v=31b1476192";
-import { arrive, gateView, isOpen, liftGate, tryOpen } from "./gate.js?v=31b1476192";
-import { buildDemo } from "./demo-data.js?v=31b1476192";
-import { bindEmployee, employeeView, mountEmployee } from "./employee-view.js?v=31b1476192";
-import { lang, t } from "./i18n.js?v=31b1476192";
-import { bindManager, managerView } from "./manager-view.js?v=31b1476192";
-import { localTime, localToday } from "./model.js?v=31b1476192";
+import { bindClock, clockView, resetClock } from "./clock-view.js?v=5770383364";
+import { arrive, gateView, isOpen, liftGate, tryOpen } from "./gate.js?v=5770383364";
+import { buildDemo } from "./demo-data.js?v=5770383364";
+import { bindEmployee, employeeView, mountEmployee } from "./employee-view.js?v=5770383364";
+import { lang, t } from "./i18n.js?v=5770383364";
+import { bindManager, managerView } from "./manager-view.js?v=5770383364";
+import { localTime, localToday } from "./model.js?v=5770383364";
 
 const STORE = "bilboa-team-demo";
 const VIEWS = ["medewerker", "inklokken", "manager"];
@@ -18,7 +18,7 @@ function load() {
   const today = localToday();
   try {
     const saved = JSON.parse(localStorage.getItem(STORE));
-    if (saved?.version === 6 && saved.today === today) return saved;
+    if (saved?.version === 8 && saved.today === today) return saved;
   } catch { /* broken or missing: start fresh */ }
   const fresh = buildDemo(today, undefined, localTime());
   localStorage.setItem(STORE, JSON.stringify(fresh));

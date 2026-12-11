@@ -2,8 +2,8 @@
 // translation shows Dutch, and the tests catch it. By default the app follows the phone's
 // language (Tim); someone can pick another one in the menu, remembered on this device.
 
-import en from "./lang-en.js?v=31b1476192";
-import es from "./lang-es.js?v=31b1476192";
+import en from "./lang-en.js?v=5770383364";
+import es from "./lang-es.js?v=5770383364";
 
 export const LANGS = { nl: "Nederlands", en: "English", es: "Español" };
 const DICTS = { en, es };

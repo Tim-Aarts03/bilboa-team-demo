@@ -62,7 +62,7 @@ export const openingTime = (iso) => (weekday(iso) >= 5 ? "16:00" : "17:00");
 export function dayTemplate(iso, { floor, kitchen }) {
   const open = toMinutes(openingTime(iso));
   const slots = [];
-  slots.push({ dept: "floor", role: "opener", start: fromMinutes(open - 120), end: OPENER_END });
+  if (floor >= 1) slots.push({ dept: "floor", role: "opener", start: fromMinutes(open - 120), end: OPENER_END });
   if (floor >= 2) slots.push({ dept: "floor", role: "bar", start: fromMinutes(open - 30), end: CLOSE_STAFF });
   let rest = floor - slots.length;
   if (isWeekend(iso) && rest > 0) {
@@ -88,6 +88,13 @@ export function staffingFor(iso) {
     floor: STAFFING.floor[day],
   };
 }
+
+/**
+ * Public holidays on a fixed date, as a reminder on the schedule; the manager decides whether Bilboa
+ * is closed or busy (Easter and Whitsun move each year and are not in this list).
+ */
+export const FIXED_HOLIDAYS = ["01-01", "04-27", "12-25", "12-26", "12-31"];
+export const isKnownHoliday = (iso) => FIXED_HOLIDAYS.includes(iso.slice(5));
 
 // --- hours and money ---
 
@@ -137,6 +144,58 @@ export const lastPublishedDay = (today) => addDays(mondayOf(today), PUBLISHED_WE
 
 /** Tapping a day cycles: not filled in → available → not available → not filled in. */
 export const nextAvailability = (value) => (value === "yes" ? "no" : value === "no" ? undefined : "yes");
+
+/** Approved leave on a date: such a day needs no availability and cannot be tapped (Daan, test round 2). */
+export const onApprovedLeave = (leave, empId, date) =>
+  leave.some((l) => l.empId === empId && l.status === "approved" && l.from <= date && date <= l.to);
+
+/**
+ * Mondays of the weeks that already have a published schedule. Same rule as `weekStatus` in planner.js
+ * (a week with a real shift is published); kept here because planner.js imports this module.
+ */
+export const publishedMondays = (shifts) => new Set(shifts.map((s) => mondayOf(s.date)));
+
+/**
+ * One employee's availability window: all days, the approved-leave days, the days of an already published week
+ * (fixed: the schedule stands, so an answer changes nothing; Sara, test round 3), and how many of the rest are
+ * filled. Closed days and holidays stay normal days here (Tim, 11 Dec 2026): a day the manager does not plan is closed.
+ */
+export function availabilityDays(state, empId) {
+  const win = availabilityWindow(state.today);
+  const published = publishedMondays(state.shifts);
+  const days = [];
+  const leave = new Set();
+  const fixed = new Set();
+  let filled = 0;
+  for (let d = win.from; d <= win.to; d = addDays(d, 1)) {
+    days.push(d);
+    // Leave first: on a leave day in a published week, "Verlof" tells more than "Vast".
+    if (onApprovedLeave(state.leave, empId, d)) leave.add(d);
+    else if (published.has(mondayOf(d))) fixed.add(d);
+    else if (state.availability[`${empId}:${d}`]) filled++;
+  }
+  const total = days.length - leave.size - fixed.size;
+  return { ...win, days, leave, fixed, filled, total, open: total - filled };
+}
+
+/** Days that can still be tapped: not on approved leave and not in a published week. */
+export const canSetAvailability = (state, empId, date) => {
+  const { days, leave, fixed } = availabilityDays(state, empId);
+  return days.includes(date) && !leave.has(date) && !fixed.has(date);
+};
+
+/** "Lege dagen op ja": fills the open days only, never a day of approved leave or of a published week. Returns how many it filled. */
+export function fillAvailability(state, empId, value = "yes") {
+  const { days, leave, fixed } = availabilityDays(state, empId);
+  let n = 0;
+  for (const d of days) {
+    const key = `${empId}:${d}`;
+    if (leave.has(d) || fixed.has(d) || state.availability[key]) continue;
+    state.availability[key] = value;
+    n++;
+  }
+  return n;
+}
 
 // A leave day counts as 8 hours (Tim, 10 Dec 2026).
 export const LEAVE_HOURS_PER_DAY = 8;
@@ -198,6 +257,29 @@ export const elapsedMinutes = (from, to) => (toMinutes(to) - toMinutes(from) + 1
 
 export const findByPin = (employees, pin) => employees.find((e) => e.pin === pin) ?? null;
 
+/**
+ * A PIN others could guess: one digit four times, a run up or down (1234, 9876), two pairs (1212, 1122),
+ * a round number (1000, 4500) or a year (1950–2039). Sara's 1000 in test round 2 was all of that.
+ */
+export function isWeakPin(pin) {
+  const d = [...pin].map(Number);
+  const steps = new Set(d.slice(1).map((x, i) => x - d[i]));
+  if (steps.size === 1 && [0, 1, -1].includes([...steps][0])) return true;
+  if (pin.slice(0, 2) === pin.slice(2) || (d[0] === d[1] && d[2] === d[3])) return true;
+  if (pin.endsWith("00")) return true;
+  const year = Number(pin);
+  return year >= 1950 && year <= 2039;
+}
+
+/** A random PIN that nobody else has and that is not easy to guess. */
+export function newPin(employees, rand = Math.random) {
+  const taken = new Set(employees.map((e) => e.pin));
+  for (;;) {
+    const pin = String(Math.floor(rand() * 10_000)).padStart(PIN_LENGTH, "0");
+    if (!taken.has(pin) && !isWeakPin(pin)) return pin;
+  }
+}
+
 /** A record without clock-out that started today, or yesterday while it is still night: the person is at work. */
 export function isRunning(record, today, now) {
   if (record.out) return false;
@@ -239,6 +321,35 @@ export function myWeeks(shifts, empId, today) {
   return { thisWeek: mine.filter((s) => s.date < nextMonday), nextWeek: mine.filter((s) => s.date >= nextMonday) };
 }
 
+// --- a new employee (Sara, test round 2: "only 'Nog geen diensten', no welcome") ---
+
+/** Someone counts as new for four weeks after joining; demo staff from before have no join date. */
+export const NEW_DAYS = 28;
+export const isNewcomer = (employee, today) => Boolean(employee?.joined) && daysBetween(employee.joined, today) < NEW_DAYS;
+
+/**
+ * The welcome checklist of a new employee: PIN seen, availability filled in, first learning round, and the
+ * first shift. The card shows while someone is new and either a step is open or the first shift is still ahead.
+ */
+export function onboarding(state, empId) {
+  const e = state.employees.find((x) => x.id === empId);
+  const { open } = availabilityDays(state, empId);
+  const mine = state.shifts.filter((s) => s.empId === empId).sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+  const worked = mine.some((s) => s.date < state.today);
+  const steps = {
+    pin: Boolean(state.onboarding?.[empId]?.pinSeen),
+    // Once someone has worked, the window has moved on; the reminder under Messages takes over from here.
+    availability: open === 0 || worked,
+    learn: (state.learn?.[empId]?.rounds?.length ?? 0) > 0,
+  };
+  const first = mine.find((s) => s.date >= state.today) ?? null;
+  const done = Object.values(steps).every(Boolean);
+  return { show: isNewcomer(e, state.today) && (!done || !worked), steps, first: worked ? null : first, openDays: open };
+}
+
+/** How long a message about corrected hours stays under Messages. */
+export const NOTICE_DAYS = 14;
+
 /**
  * The Messages screen: what waits for the employee (action) and news about own requests (info).
  * The number on the tab is the length of action.
@@ -249,15 +360,18 @@ export function inbox(state, empId, now) {
     if (r.empId === empId && isForgotten(r, state.today, now)) action.push({ kind: "clockout", id: r.id, date: r.date });
   }
   for (const w of state.swaps) if (w.to === empId && w.status === "requested") action.push({ kind: "swap", id: w.id });
-  const win = availabilityWindow(state.today);
-  let open = 0;
-  for (let d = win.from; d <= win.to; d = addDays(d, 1)) if (!state.availability[`${empId}:${d}`]) open++;
+  const { open } = availabilityDays(state, empId);
   if (open) action.push({ kind: "availability", count: open });
   const info = [
     ...state.leave.filter((l) => l.empId === empId && l.status !== "cancelled" && l.to >= state.today)
       .map((l) => ({ kind: "leave", id: l.id, status: l.status })),
     ...state.swaps.filter((w) => w.from === empId && w.status !== "cancelled")
       .map((w) => ({ kind: "swap-out", id: w.id, status: w.status })),
+    // Changes the manager made to a published shift; they stay until the day of that shift has passed.
+    // Corrected hours stay for two weeks after the change.
+    ...(state.notices ?? []).filter((n) => n.empId === empId &&
+      (n.shift ? n.shift.date >= state.today : addDays(n.at, NOTICE_DAYS) >= state.today)).reverse()
+      .map((n) => ({ kind: "notice", id: n.id })),
   ];
   return { action, info };
 }

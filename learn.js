@@ -2,9 +2,9 @@
 // Pure functions without browser code, so the tests can check them. Questions only use the card itself:
 // every wrong answer is the real value of another wine or cheese, so nothing is invented (Tim).
 
-import { rng } from "./random.js?v=31b1476192";
-import { addDays } from "./model.js?v=31b1476192";
-import { text } from "./learn-cards.js?v=31b1476192";
+import { rng } from "./random.js?v=5770383364";
+import { addDays } from "./model.js?v=5770383364";
+import { text } from "./learn-cards.js?v=5770383364";
 
 export const QUIZ_LENGTH = 8;
 export const PASS_MARK = 7; // 7 of 8 right passes the level (Tim)

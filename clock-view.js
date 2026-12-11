@@ -1,13 +1,13 @@
 // The clock-in iPad at the entrance: clock in and out with a personal PIN.
 // At clock-out the employee enters the break and ticks the staff meal (spec: knowledge/roster_app.md).
 
-import { fullName } from "./demo-data.js?v=31b1476192";
-import { lang, setLang, t, tr } from "./i18n.js?v=31b1476192";
+import { fullName } from "./demo-data.js?v=5770383364";
+import { lang, setLang, t, tr } from "./i18n.js?v=5770383364";
 import {
   BREAKS, PIN_LENGTH, clockIn, clockOut, findByPin, formatHours, isForgotten, isRunning, localTime, paidMinutes,
   elapsedMinutes, runningRecord,
-} from "./model.js?v=31b1476192";
-import { DEPT, ROLE, dateLabel, esc, time } from "./ui.js?v=31b1476192";
+} from "./model.js?v=5770383364";
+import { DEPT, ROLE, dateLabel, esc, time } from "./ui.js?v=5770383364";
 
 const DONE_SECONDS = 8; // a finished screen goes back to the keypad by itself, ready for the next person
 

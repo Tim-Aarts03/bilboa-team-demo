@@ -3,14 +3,14 @@
 // learning cards to swipe through, then a quiz of 8 questions. Fun, not a control tool: the manager side
 // gets no overview of who is where. All facts come from the card (learn-cards.js), nothing is added here.
 
-import { fullName } from "./demo-data.js?v=31b1476192";
-import { lang, t, tr } from "./i18n.js?v=31b1476192";
-import { CARD, text } from "./learn-cards.js?v=31b1476192";
+import { fullName } from "./demo-data.js?v=5770383364";
+import { lang, t, tr } from "./i18n.js?v=5770383364";
+import { CARD, text } from "./learn-cards.js?v=5770383364";
 import {
   LAST_LEVEL, LEVELS, PASS_MARK, STREAK_BADGES, canPlay, finishRound, isCorrect, makeQuiz, maskedSentence, newProgress,
   streak, unlockedLevel,
-} from "./learn.js?v=31b1476192";
-import { DEPT, esc, shortDate } from "./ui.js?v=31b1476192";
+} from "./learn.js?v=5770383364";
+import { DEPT, esc, shortDate } from "./ui.js?v=5770383364";
 
 // The card the manager keeps in the tab "Kaart"; Bilboa's own card until the manager changes it.
 let card = CARD;

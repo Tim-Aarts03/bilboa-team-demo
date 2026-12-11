@@ -4,11 +4,11 @@
 import {
   addDays, availabilityWindow, dayTemplate, isWeekend, mondayOf, plannedMinutes, staffingFor, spanMinutes,
   toMinutes, fromMinutes, weekday, openingTime,
-} from "./model.js?v=31b1476192";
-import { sendPayroll } from "./planner.js?v=31b1476192";
-import { rng } from "./random.js?v=31b1476192";
-import { LAST_LEVEL, finishRound, newProgress } from "./learn.js?v=31b1476192";
-import { CARD } from "./learn-cards.js?v=31b1476192";
+} from "./model.js?v=5770383364";
+import { sendPayroll } from "./planner.js?v=5770383364";
+import { rng } from "./random.js?v=5770383364";
+import { LAST_LEVEL, finishRound, newProgress } from "./learn.js?v=5770383364";
+import { CARD } from "./learn-cards.js?v=5770383364";
 
 export { rng };
 
@@ -170,7 +170,7 @@ export function buildDemo(today, seed = 7, now = null) {
   const learn = demoLearning(employees, me.id, today, seed);
   // The card starts as Bilboa's own card; the manager can change it in the tab "Kaart".
   const state = {
-    version: 6, seed, today, me: me.id, employees, managers, shifts, records, availability, leave, swaps, drafts: [], payroll: [],
+    version: 8, seed, today, me: me.id, employees, managers, shifts, records, availability, leave, swaps, drafts: [], payroll: [], notices: [], days: {},
     learn, card: structuredClone(CARD), chapter: { n: 1, since: null },
   };
   const lastMonth = addDays(`${today.slice(0, 7)}-01`, -1).slice(0, 7);

@@ -2,9 +2,9 @@
 // approving hours, requests and the payroll batch. No browser code, so the tests check every rule.
 
 import {
-  WAGE, addDays, dayTemplate, mondayOf, monthOf, paidMinutes, plannedMinutes, spanMinutes, staffingFor,
+  BREAKS, WAGE, addDays, checkCorrection, daysBetween, dayTemplate, isKnownHoliday, newPin, mondayOf, monthOf, paidMinutes, plannedMinutes, spanMinutes, staffingFor,
   toMinutes, wageFor, weekday, isForgotten,
-} from "./model.js?v=31b1476192";
+} from "./model.js?v=5770383364";
 
 /** The suggestion learns from the last 13 weeks (about three months) of schedules. */
 export const HISTORY_WEEKS = 13;
@@ -33,8 +33,9 @@ export function learnHabits(shifts, before, weeks = HISTORY_WEEKS) {
   const perWeek = {};
   const floorPerDay = {};
   for (const s of past) {
-    const h = (habits[s.empId] ??= { total: 0, days: [0, 0, 0, 0, 0, 0, 0], roles: {}, maxPerWeek: 0 });
+    const h = (habits[s.empId] ??= { total: 0, days: [0, 0, 0, 0, 0, 0, 0], roles: {}, maxPerWeek: 0, first: s.date });
     h.total++;
+    if (s.date < h.first) h.first = s.date;
     h.days[weekday(s.date)]++;
     h.roles[s.role] = (h.roles[s.role] ?? 0) + 1;
     const key = `${s.empId}|${mondayOf(s.date)}`;
@@ -45,6 +46,8 @@ export function learnHabits(shifts, before, weeks = HISTORY_WEEKS) {
     const h = habits[key.split("|")[0]];
     h.maxPerWeek = Math.max(h.maxPerWeek, n);
   }
+  // Weeks the app has known someone: a colleague who joined a month ago is not compared over three months.
+  for (const h of Object.values(habits)) h.weeks = Math.min(weeks, Math.max(1, Math.ceil(daysBetween(mondayOf(h.first), before) / 7)));
   const sums = Array.from({ length: 7 }, () => ({ n: 0, days: 0 }));
   for (const [date, n] of Object.entries(floorPerDay)) {
     sums[weekday(date)].n += n;
@@ -52,6 +55,21 @@ export function learnHabits(shifts, before, weeks = HISTORY_WEEKS) {
   }
   return { habits, floorSize: sums.map((x) => (x.days ? x.n / x.days : null)), shiftCount: past.length, weeks, from };
 }
+
+// --- closed days and holidays (Anouk, test rounds 1 and 2: Christmas came out as a normal Friday) ---
+
+/** The manager's mark on a date: { kind: "closed" } or { kind: "holiday", floor, kitchen }, or null. */
+export const dayMark = (state, date) => state.days?.[date] ?? null;
+export const isClosed = (state, date) => dayMark(state, date)?.kind === "closed";
+
+/** Staffing of a day: nobody when closed, the manager's own numbers on a holiday, else the usual. */
+export function staffingOn(date, mark) {
+  if (mark?.kind === "closed") return { floor: [0, 0], kitchen: [0, 0] };
+  if (mark?.kind === "holiday") return { floor: [mark.floor, mark.floor], kitchen: [mark.kitchen, mark.kitchen] };
+  return staffingFor(date);
+}
+
+export const MAX_PER_DEPT = 12;
 
 // --- who can work a slot ---
 
@@ -71,6 +89,37 @@ export function blocker(state, empId, date, shifts, ignoreId = null) {
   return null;
 }
 
+// --- newcomers (Sara, test round 2: 1 shift in week 53, on New Year's Day, though she said yes to all 7 days) ---
+
+/** Fewer past shifts than this and the suggestion cannot learn someone's habits yet. */
+export const NEW_SHIFTS = 6;
+const PLAIN = new Set(["floor", "extra", "kitchen"]);
+
+/**
+ * Days a newcomer gets in this week's suggestion: a fair number (the average of the department's colleagues,
+ * at most the contract), on days they said yes, not on a holiday or closed day when other days are possible,
+ * busy days first so there are colleagues to learn from.
+ */
+export function newcomerDays(monday, state, learned, employee) {
+  const colleagues = Object.entries(learned.habits).filter(([id, h]) =>
+    h.total >= NEW_SHIFTS && state.employees.find((e) => e.id === id)?.dept === employee.dept);
+  const avg = colleagues.length ? colleagues.reduce((n, [, h]) => n + h.total, 0) / colleagues.length / learned.weeks : 2;
+  const want = Math.max(1, Math.min(employee.contractMax ?? 3, Math.round(avg)));
+  const holiday = (d) => dayMark(state, d)?.kind === "holiday" || isKnownHoliday(d);
+  const plainSlots = (d) => staffingOn(d, dayMark(state, d))[employee.dept][0];
+  const days = weekDays(monday)
+    .filter((d) => !isClosed(state, d) && !blocker(state, employee.id, d, []) && plainSlots(d) > 0)
+    .sort((a, b) => Number(holiday(a)) - Number(holiday(b)) || plainSlots(b) - plainSlots(a) || a.localeCompare(b));
+  return days.slice(0, want);
+}
+
+/** At most this many shifts a week: the contract for newcomers, else what the history shows. */
+const weekCap = (e, learned) => {
+  const h = learned.habits[e.id];
+  if (!h || h.total < NEW_SHIFTS) return e.contractMax ?? 3;
+  return Math.max(1, Math.min(e.contractMax ?? Infinity, h.maxPerWeek));
+};
+
 // Scarce skills first, so the few openers and bar staff are not used up on plain floor shifts.
 const ROLE_ORDER = { opener: 0, bar: 1, kitchen: 2, extra: 3, floor: 4 };
 
@@ -82,11 +131,18 @@ const ROLE_ORDER = { opener: 0, bar: 1, kitchen: 2, extra: 3, floor: 4 };
 export function suggestWeek(monday, state, learned) {
   const drafts = [];
   const weekCount = {};
+  const reserved = {}; // newcomer id -> days set aside for them
+  for (const e of state.employees) {
+    const h = learned.habits[e.id];
+    if (!h || h.total < NEW_SHIFTS) reserved[e.id] = new Set(newcomerDays(monday, state, learned, e));
+  }
   for (const date of weekDays(monday)) {
-    const need = staffingFor(date);
+    const mark = dayMark(state, date);
+    if (mark?.kind === "closed") continue; // a closed day gets no shifts at all
+    const need = staffingOn(date, mark);
     const [min, max] = need.floor;
     const usual = learned.floorSize[weekday(date)];
-    const floor = Math.min(max, Math.max(min, Math.round(usual ?? min)));
+    const floor = mark ? min : Math.min(max, Math.max(min, Math.round(usual ?? min)));
     const slots = dayTemplate(date, { floor, kitchen: need.kitchen[0] })
       .map((slot, i) => ({ ...slot, i }))
       .sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || a.i - b.i);
@@ -94,16 +150,22 @@ export function suggestWeek(monday, state, learned) {
     for (const { i, ...slot } of slots) {
       const pool = state.employees.filter((e) =>
         e.dept === slot.dept && hasSkill(e, slot.role) && !blocker(state, e.id, date, day) &&
-        (weekCount[e.id] ?? 0) < Math.max(1, learned.habits[e.id]?.maxPerWeek ?? 1));
+        (weekCount[e.id] ?? 0) < weekCap(e, learned));
       const score = (e) => {
+        // A newcomer goes first on a plain shift of a day set aside for them; on other days only when nobody else can.
+        if (reserved[e.id]) return reserved[e.id].has(date) && PLAIN.has(slot.role) ? 100 : -1;
         const h = learned.habits[e.id];
         if (!h) return -1;
-        return h.days[weekday(date)] / learned.weeks * 2 + (h.roles[slot.role] ?? 0) / h.total - (weekCount[e.id] ?? 0) * 0.3;
+        return h.days[weekday(date)] / (h.weeks ?? learned.weeks) * 2 + (h.roles[slot.role] ?? 0) / h.total - (weekCount[e.id] ?? 0) * 0.3;
       };
       pool.sort((a, b) => score(b) - score(a) || a.id.localeCompare(b.id));
       const chosen = pool[0] ?? null;
       if (chosen) weekCount[chosen.id] = (weekCount[chosen.id] ?? 0) + 1;
-      day.push({ id: `d-${date}-${i}`, date, empId: chosen?.id ?? null, ...slot, why: chosen ? learned.habits[chosen.id]?.days[weekday(date)] ?? 0 : 0 });
+      day.push({
+        id: `d-${date}-${i}`, date, empId: chosen?.id ?? null, ...slot,
+        why: chosen ? learned.habits[chosen.id]?.days[weekday(date)] ?? 0 : 0,
+        ...(chosen && reserved[chosen.id]?.has(date) ? { fresh: true } : {}),
+      });
     }
     drafts.push(...day.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true })));
   }
@@ -122,18 +184,24 @@ export function extraSlot(date, dept, existing) {
 
 // --- staffing warnings and wage costs ---
 
-/** What is wrong on a day: too few people, no opener, no bar opener, someone twice, open slots. */
-export function dayWarnings(date, shifts) {
+/**
+ * What is wrong on a day: too few people, no opener, no bar opener, someone twice, open slots.
+ * A closed day has no warnings, unless shifts are still on it; a holiday uses the manager's own numbers.
+ */
+export function dayWarnings(date, shifts, mark = null) {
   const day = shifts.filter((s) => s.date === date);
   const filled = day.filter((s) => s.empId);
-  const need = staffingFor(date);
+  if (mark?.kind === "closed") return filled.length ? [{ kind: "closed", count: filled.length }] : [];
+  const need = staffingOn(date, mark);
   const out = [];
   for (const dept of ["floor", "kitchen"]) {
     const have = filled.filter((s) => s.dept === dept).length;
     if (have < need[dept][0]) out.push({ kind: "short", dept, have, need: need[dept][0] });
+    // Only on a holiday: the manager chose a lower number, and a week published before still has the usual crowd.
+    if (mark?.kind === "holiday" && have > need[dept][1]) out.push({ kind: "over", dept, have, need: need[dept][1] });
   }
-  if (!filled.some((s) => s.role === "opener")) out.push({ kind: "opener" });
-  if (!filled.some((s) => s.role === "bar")) out.push({ kind: "bar" });
+  if (need.floor[0] >= 1 && !filled.some((s) => s.role === "opener")) out.push({ kind: "opener" });
+  if (need.floor[0] >= 2 && !filled.some((s) => s.role === "bar")) out.push({ kind: "bar" });
   const seen = new Set();
   for (const s of filled) {
     if (seen.has(s.empId)) out.push({ kind: "double", empId: s.empId });
@@ -170,11 +238,156 @@ export function weekStatus(state, monday) {
 export function publishWeek(state, monday) {
   const end = addDays(monday, 6);
   const week = state.drafts.filter((s) => s.date >= monday && s.date <= end);
-  let n = state.shifts.length;
-  const added = week.filter((s) => s.empId).map(({ why, ...s }) => ({ ...s, id: `s${++n}` }));
+  const first = Number(nextShiftId(state).slice(1));
+  const added = week.filter((s) => s.empId).map(({ why, fresh, ...s }, i) => ({ ...s, id: `s${first + i}` }));
   state.shifts.push(...added);
   state.drafts = state.drafts.filter((s) => !week.includes(s));
   return added.length;
+}
+
+// Ids are counted from the highest one, not the list length: a removed shift must never free an id
+// that clock records or swaps still point to.
+export function nextShiftId(state) {
+  const max = state.shifts.reduce((m, s) => Math.max(m, Number(s.id.match(/^s(\d+)$/)?.[1] ?? 0)), 0);
+  return `s${max + 1}`;
+}
+
+// --- changing a published week (Anouk, test round 1: Christmas, illness, approved leave) ---
+
+/** A published shift can still change from today on, as long as nobody clocked in on it. */
+export const canEditShift = (state, shift) =>
+  Boolean(shift) && shift.date >= state.today && !state.records.some((r) => r.shiftId === shift.id);
+
+/**
+ * Marks a day as closed or as a holiday, or makes it a normal day again (kind null), before or after
+ * publishing. Closing takes the day's concept shifts out, and in a published week every shift of that day,
+ * with one message per employee. Returns { removed } or { error }: past, locked (someone already clocked in).
+ */
+export function setDayKind(state, date, kind, counts = {}) {
+  if (date < state.today) return { error: "past" };
+  const days = (state.days ??= {});
+  if (!kind) {
+    delete days[date];
+    return { removed: 0 };
+  }
+  if (kind === "holiday") {
+    const usual = staffingFor(date);
+    const fit = (value, fallback) => {
+      const n = Number(value);
+      return value !== undefined && value !== "" && Number.isInteger(n) && n >= 0 && n <= MAX_PER_DEPT ? n : fallback;
+    };
+    const was = days[date]?.kind === "holiday" ? days[date] : null;
+    days[date] = {
+      kind,
+      floor: fit(counts.floor, was?.floor ?? usual.floor[0]),
+      kitchen: fit(counts.kitchen, was?.kitchen ?? usual.kitchen[0]),
+    };
+    return { removed: 0 };
+  }
+  const live = state.shifts.filter((s) => s.date === date);
+  if (live.some((s) => !canEditShift(state, s))) return { error: "locked" };
+  const drafts = state.drafts.filter((s) => s.date === date).length;
+  state.drafts = state.drafts.filter((s) => s.date !== date);
+  for (const s of live) {
+    if (s.empId) notify(state, s.empId, "closed", s);
+    cancelSwaps(state, s.id);
+  }
+  state.shifts = state.shifts.filter((s) => s.date !== date);
+  days[date] = { kind: "closed" };
+  return { removed: live.length, drafts };
+}
+
+/** The employee sees the change under Messages; the shift is copied so the message outlives it. */
+function notify(state, empId, kind, shift) {
+  const notices = (state.notices ??= []);
+  const { date, start, end, role, dept } = shift;
+  notices.push({ id: `n${notices.length + 1}`, empId, kind, at: state.today, shift: { date, start, end, role, dept } });
+}
+
+/** Swaps on a shift the manager changed no longer make sense; they end as cancelled. */
+function cancelSwaps(state, shiftId) {
+  for (const w of state.swaps) {
+    if (w.shiftId === shiftId && (w.status === "requested" || w.status === "accepted")) w.status = "cancelled";
+  }
+}
+
+/**
+ * Gives a published shift to someone else. Returns null, or why not: gone, locked (past or clocked
+ * in), same, skill (cannot do this role), busy (already works that day, the same rule as publishing).
+ * Leave, "cannot" and staffing are warnings on screen, not blocks: the manager decides.
+ */
+export function reassignShift(state, shiftId, empId) {
+  const shift = state.shifts.find((s) => s.id === shiftId);
+  const e = state.employees.find((x) => x.id === empId);
+  if (!shift || !e) return "gone";
+  if (!canEditShift(state, shift)) return "locked";
+  if (shift.empId === empId) return "same";
+  if (e.dept !== shift.dept || !hasSkill(e, shift.role)) return "skill";
+  if (blocker(state, empId, shift.date, state.shifts, shift.id) === "busy") return "busy";
+  notify(state, shift.empId, "removed", shift);
+  shift.empId = empId;
+  notify(state, empId, "assigned", shift);
+  cancelSwaps(state, shiftId);
+  return null;
+}
+
+/** Takes a published shift out of the schedule; the employee gets a message. */
+export function removeShift(state, shiftId) {
+  const shift = state.shifts.find((s) => s.id === shiftId);
+  if (!shift) return "gone";
+  if (!canEditShift(state, shift)) return "locked";
+  notify(state, shift.empId, "removed", shift);
+  cancelSwaps(state, shiftId);
+  state.shifts = state.shifts.filter((s) => s !== shift);
+  return null;
+}
+
+/** Adds a plain shift (usual time for the department) to a published day, straight to one person. */
+export function addPublishedShift(state, date, dept, empId) {
+  const e = state.employees.find((x) => x.id === empId);
+  if (!e || e.dept !== dept) return { error: "skill" };
+  if (date < state.today) return { error: "locked" };
+  if (isClosed(state, date)) return { error: "closed" };
+  if (blocker(state, empId, date, state.shifts) === "busy") return { error: "busy" };
+  const { why, ...slot } = extraSlot(date, dept, []);
+  const shift = { ...slot, id: nextShiftId(state), empId };
+  state.shifts.push(shift);
+  notify(state, empId, "assigned", shift);
+  return { shift };
+}
+
+// --- adding an employee (test rounds 1 and 2: there was no screen for it) ---
+
+export const POSITIONS = { floor: ["floor"], kitchen: ["chef", "cook", "dishwasher"] };
+const LANG_CODES = ["nl", "en", "es"];
+
+/**
+ * Adds an employee from the Team tab. Returns { employee } or { error }: name, dept, position, contract,
+ * max (shifts per week 1–7), wage, leave (hours a year for a fixed contract), lang.
+ * The PIN is random and not easy to guess; the new person has no skills (opener, bar) yet.
+ */
+export function addEmployee(state, data, rand = Math.random) {
+  const first = String(data.first ?? "").trim().replace(/\s+/g, " ");
+  const last = String(data.last ?? "").trim().replace(/\s+/g, " ");
+  if (!first || !last || first.length > 40 || last.length > 40) return { error: "name" };
+  if (!POSITIONS[data.dept]) return { error: "dept" };
+  if (!POSITIONS[data.dept].includes(data.position)) return { error: "position" };
+  if (!["zero", "fixed"].includes(data.contract)) return { error: "contract" };
+  const max = Number(data.contractMax);
+  if (!Number.isInteger(max) || max < 1 || max > 7) return { error: "max" };
+  const wage = Number(String(data.wage ?? "").replace(",", "."));
+  if (!Number.isFinite(wage) || wage <= 0 || wage > 100 || Math.round(wage * 100) !== wage * 100) return { error: "wage" };
+  const leave = data.contract === "fixed" ? Number(data.leaveHours) : 0;
+  if (!Number.isInteger(leave) || leave < 0 || leave > 400) return { error: "leave" };
+  if (!LANG_CODES.includes(data.lang)) return { error: "lang" };
+  const n = state.employees.reduce((m, e) => Math.max(m, Number(e.id.slice(1)) || 0), 0) + 1;
+  const employee = {
+    id: `e${n}`, first, last, dept: data.dept, position: data.position, skills: [], contract: data.contract,
+    wage, pin: newPin(state.employees, rand), lang: data.lang, contractMax: max, joined: state.today,
+    ...(data.contract === "fixed" ? { leaveHours: leave } : {}),
+  };
+  state.employees.push(employee);
+  return { employee };
 }
 
 // --- approving hours ---
@@ -195,6 +408,7 @@ export function recordFlags(record, shift) {
   if (!record.out) flags.push({ kind: "forgot" });
   if (record.unplanned || !shift) flags.push({ kind: "unplanned" });
   if (record.corrected) flags.push({ kind: "corrected" });
+  if (record.managerFixed) flags.push({ kind: "managerFixed" });
   if (record.byManager) flags.push({ kind: "plannedEnd" }); // the real end time is unknown: approve on purpose
   if (shift && record.out) {
     const late = diff(shift.start, record.in);
@@ -218,6 +432,32 @@ export function usePlannedEnd(record, shift) {
   if (record.out || !shift) return false;
   Object.assign(record, { out: shift.end, status: "pending", byManager: true });
   return true;
+}
+
+/**
+ * The manager corrects a clock record before approving (Anouk, test round 2: Bram 04:00–13:45, no break,
+ * not scheduled, and Bram never opens the app). Also works without a shift or without a clock-out.
+ * Returns null, or why not: gone, approved, missing, same, long, break. The employee gets a message.
+ */
+export function correctRecord(state, recordId, { in: inAt, out, breakMin }) {
+  const r = state.records.find((x) => x.id === recordId);
+  if (!r) return "gone";
+  if (r.status === "approved") return "approved";
+  const error = checkCorrection({ in: inAt, out });
+  if (error) return error;
+  const pause = Number(breakMin);
+  if (!BREAKS.includes(pause) || pause >= spanMinutes(inAt, out)) return "break";
+  if (r.in === inAt && r.out === out && r.breakMin === pause) return null; // nothing changed, no message
+  const was = { in: r.in, out: r.out, breakMin: r.breakMin };
+  r.orig ??= was; // the first clocked times stay visible, however often the manager changes them
+  Object.assign(r, { in: inAt, out, breakMin: pause, status: "pending", managerFixed: true });
+  delete r.byManager; // the end time is now chosen on purpose, not taken from the schedule
+  const notices = (state.notices ??= []);
+  notices.push({
+    id: `n${notices.length + 1}`, empId: r.empId, kind: "hours", at: state.today,
+    record: { date: r.date, in: inAt, out, breakMin: pause }, was,
+  });
+  return null;
 }
 
 // --- requests ---
